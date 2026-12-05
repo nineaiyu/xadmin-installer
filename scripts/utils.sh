@@ -795,9 +795,9 @@ function preflight_migration_check() {
   log_error "Pre-upgrade check failed: the database cannot be upgraded automatically."
   case "${verdict}" in
     legacy-chain)
-      log_error "Verdict: legacy-chain — the database comes from an old migration chain that is no longer in the code."
-      log_error "Databases created by 5.0.0 ~ 5.0.2 land here by design: in-place upgrade is NOT supported."
-      log_error "Fix: back up, then clean rebuild + re-import (docs/ops/upgrade-stock.md, 5.0.x section + rebuild/re-import steps)."
+      log_error "Verdict: legacy-chain — the database comes from an old migration chain whose structure cannot be aligned automatically"
+      log_error "(unknown orphan app or blocking structural differences)."
+      log_error "Fix: back up, then clean rebuild + re-import (docs/ops/upgrade-stock.md, rebuild/re-import steps)."
       log_error "Note: re-import is NOT lossless — approvals, forms, datasets / dashboards / reports / screens, task-center data,"
       log_error "open-platform config (PAT / OAuth / webhook), AI knowledge & sessions, chat messages and logs are NOT carried;"
       log_error "keep the old database backup and migrate that data by hand if it must be kept."
@@ -827,7 +827,8 @@ function preflight_migration_check() {
   fi
 }
 
-# 原地升级（四域切分前的库）：体检通过后探询「是否需要结构对齐」，需要则**先预演再执行**。
+# 原地升级（四域切分前的 4.x 库 / 5.0.x 同名基线重写前的库）：体检通过后探询「是否需要结构对齐」，
+# 需要则**先预演再执行**。
 # 探询取自 legacy_align --probe 的结论标记：inplace-needed / inplace-none / inplace-blocked /
 # inplace-unknown，对应 0=需要对齐 / 1=结构已一致 / 2=有阻断项 / 3=无法判定。
 # **不能只看退出码**：目标镜像里没有 legacy_align 命令时（如 5.0.1 及更早），manage.py 以 1
@@ -872,7 +873,8 @@ function inplace_align_if_needed() {
       fi
       if [[ "${answer}" != "y" ]]; then
         log_error "In-place alignment declined. The standard migration will be attempted instead,"
-        log_error "but it cannot converge for a pre-domain-split database (see docs/ops/upgrade-stock.md)."
+        log_error "but it cannot converge for a legacy database (pre-domain-split or 5.0.x baseline rewrite);"
+        log_error "see docs/ops/upgrade-stock.md."
         exit 1
       fi
       if ! docker exec -i xadmin-server bash -c "python manage.py legacy_align --tag ${tag} --apply"; then
