@@ -4,6 +4,8 @@
 # 4.2.5 目标机升级复跑所需的旧基础镜像（老 compose 依赖）
 "docker.io/library/postgres:16.8": "registry.cn-beijing.aliyuncs.com/nineaiyu/postgres:16.8"
 "docker.io/library/redis:7.4.3": "registry.cn-beijing.aliyuncs.com/nineaiyu/redis:7.4.3"
+# 前端构建镜像：client 自 Node 26 基线起用 26.14.0-slim；24.20.0-slim 仍被 xadmin-docs 构建脚本引用，保留
+"docker.io/library/node:26.14.0-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/node:26.14.0-slim"
 "docker.io/library/node:24.20.0-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/node:24.20.0-slim"
 "docker.io/library/python:3.14.7-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/python:3.14.7-slim"
 "docker.io/library/nginx:1.31.5-alpine": "registry.cn-beijing.aliyuncs.com/nineaiyu/nginx:1.31.5-alpine"
