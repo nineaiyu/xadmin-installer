@@ -770,7 +770,7 @@ function is_fresh_database() {
 }
 
 # 迁移前体检（python manage.py upgrade_check 的包装）：识别旧迁移链路的库或结构漂移的库，
-# 默认中止并指引「备份 + 清库重建 + 数据回灌」（见 xadmin-server docs/ops/upgrade-stock.md）。
+# 默认中止并按体检结论给出对应指引（清库重建 + 数据回灌的步骤见 xadmin-server docs/ops/upgrade-stock.md）。
 # SKIP_UPGRADE_CHECK=1 显式跳过；体检命令不可用（极旧镜像）时走同一下降级询问。
 function preflight_migration_check() {
   if [[ "${SKIP_UPGRADE_CHECK:-0}" == "1" ]]; then
@@ -778,18 +778,48 @@ function preflight_migration_check() {
     return 0
   fi
   # --tag 让体检把库的旧表名对应到当时的模型（域改名的推断率更高），结论更准
-  local version tag
+  local version tag output verdict
   version=$(get_config CURRENT_VERSION)
   tag="v${version#[vV]}"
-  if docker exec -i xadmin-server bash -c "python manage.py upgrade_check --tag ${tag}" 2> /dev/null; then
+  # 报告在采集完成后一次性输出，先捕获再原样打印：措辞不变，同时能从结论行分流出对应指引
+  if output=$(docker exec -i xadmin-server bash -c "python manage.py upgrade_check --tag ${tag}" 2> /dev/null); then
     return 0
   fi
-  log_error "Pre-upgrade check failed: the database structure cannot be upgraded automatically."
-  log_error "The output above lists the blockers (unmapped tables / missing columns / unknown chain)."
-  log_error "Options: (1) resolve the blockers and re-run, or (2) clean rebuild + re-import:"
-  log_error "  python ops/legacy_export.py --dsn \"postgresql://...\" --output /tmp/xadmin-legacy  (old version)"
-  log_error "  python manage.py legacy_import --input /tmp/xadmin-legacy                            (new version)"
-  log_error "See docs/ops/upgrade-stock.md and docs/plans/原地升级立项与方案-2026.10.md."
+  printf '%s\n' "${output}"
+  verdict=""
+  case "${output}" in
+    *"结论：legacy-chain-pre-split"*) verdict="legacy-chain-pre-split" ;;
+    *"结论：legacy-chain ——"*) verdict="legacy-chain" ;;
+    *"结论：schema-drift"*) verdict="schema-drift" ;;
+  esac
+  log_error "Pre-upgrade check failed: the database cannot be upgraded automatically."
+  case "${verdict}" in
+    legacy-chain)
+      log_error "Verdict: legacy-chain — the database comes from an old migration chain that is no longer in the code."
+      log_error "Databases created by 5.0.0 ~ 5.0.2 land here by design: in-place upgrade is NOT supported."
+      log_error "Fix: back up, then clean rebuild + re-import (docs/ops/upgrade-stock.md, 5.0.x section + rebuild/re-import steps)."
+      log_error "Note: re-import is NOT lossless — approvals, forms, datasets / dashboards / reports / screens, task-center data,"
+      log_error "open-platform config (PAT / OAuth / webhook), AI knowledge & sessions, chat messages and logs are NOT carried;"
+      log_error "keep the old database backup and migrate that data by hand if it must be kept."
+      ;;
+    legacy-chain-pre-split)
+      log_error "Verdict: legacy-chain-pre-split — a pre-domain-split database whose structure cannot be aligned automatically."
+      log_error "Start from the blockers list above (unmapped framework tables / missing columns): register the mapping and re-run."
+      log_error "Otherwise clean rebuild + re-import (docs/ops/upgrade-stock.md, rebuild + re-import steps; that path is NOT lossless)."
+      ;;
+    schema-drift)
+      log_error "Verdict: schema-drift — migration records are complete but tables / columns / varchar lengths do not match the code."
+      log_error "Usually a database built from an older baseline: back up, then clean rebuild + re-import"
+      log_error "(docs/ops/upgrade-stock.md, rebuild + re-import steps; that path is NOT lossless)."
+      ;;
+    *)
+      log_error "The output above lists the blockers (unmapped tables / missing columns / unknown chain / varchar drift)."
+      log_error "Options: (1) resolve the blockers and re-run, or (2) clean rebuild + re-import:"
+      log_error "  python ops/legacy_export.py --dsn \"postgresql://...\" --output /tmp/xadmin-legacy  (old version)"
+      log_error "  python manage.py legacy_import --input /tmp/xadmin-legacy                            (new version)"
+      log_error "See docs/ops/upgrade-stock.md (re-import is NOT lossless)."
+      ;;
+  esac
   confirm="n"
   read_from_input confirm "Run database migration anyway? (NOT recommended)" "y/n" "${confirm}"
   if [[ "${confirm}" != "y" ]]; then
