@@ -159,7 +159,7 @@ function get_db_info() {
   case "${info_type}" in
     "image")
       if [[ "${mariadb_data_exists}" == "1" ]]; then
-        echo "mariadb:11.8.9"
+        echo "mariadb:11.8.10"
       elif [[ "${postgres_data_exists}" == "1" ]]; then
         echo "pgvector:pg17"
       fi
@@ -187,7 +187,7 @@ function get_db_images_file() {
 function get_images() {
   db_images=$(get_db_images)
   images=(
-    "redis:8.10.2"
+    "redis:8.10.4"
     "${db_images}"
   )
   for image in "${images[@]}"; do

@@ -79,8 +79,8 @@ bash scripts/check_images.sh --check-mapping
 | 镜像 | 当前固定 | 上游最新 | 结论 |
 |---|---|---|---|
 | pgvector:pg17 | pg17 | pg17.x | 2026-10 F4 起替换 postgres:17.11（知识库向量检索需 vector 扩展；上游 `docker.io/pgvector/pgvector:pg17`，同 PG17 大版本数据目录兼容） |
-| redis:8.10.2 | 8.10.2 | 8.10.2 | 2026-Q3 完成 7.4.11 → 8.10.2 评估升级（应用侧回归通过） |
-| mariadb:11.8.9 | 11.8.9 | 11.8.9 | 无更新 |
+| redis:8.10.4 | 8.10.4 | 8.10.4 | 2026-12 由 8.10.2 升级（8.10.4 修复 TLS 握手挂起、listpack 跨版本兼容与 ZRANGESTORE UAF，更新紧急度 HIGH） |
+| mariadb:11.8.10 | 11.8.10 | 11.8.10 | 2026-12 由 11.8.9 升级（11.8 LTS 补丁线，2026-11-16 发布） |
 
 - digest 记录：见 `scripts/check_images.sh --online` 输出
 - 回归：安装 → 升级 → `xadmin.sh status` 全 healthy → 抽测登录与列表页

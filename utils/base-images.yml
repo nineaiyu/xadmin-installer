@@ -1,6 +1,9 @@
 "docker.io/library/mariadb:11.8.9": "registry.cn-beijing.aliyuncs.com/nineaiyu/mariadb:11.8.9"
+# 当前主用版本（旧版条目保留，供存量版本安装/回填拉取）
+"docker.io/library/mariadb:11.8.10": "registry.cn-beijing.aliyuncs.com/nineaiyu/mariadb:11.8.10"
 "docker.io/pgvector/pgvector:pg17": "registry.cn-beijing.aliyuncs.com/nineaiyu/pgvector:pg17"
 "docker.io/library/redis:8.10.2": "registry.cn-beijing.aliyuncs.com/nineaiyu/redis:8.10.2"
+"docker.io/library/redis:8.10.4": "registry.cn-beijing.aliyuncs.com/nineaiyu/redis:8.10.4"
 # 4.2.5 目标机升级复跑所需的旧基础镜像（老 compose 依赖）
 "docker.io/library/postgres:16.8": "registry.cn-beijing.aliyuncs.com/nineaiyu/postgres:16.8"
 "docker.io/library/redis:7.4.3": "registry.cn-beijing.aliyuncs.com/nineaiyu/redis:7.4.3"
@@ -8,6 +11,8 @@
 "docker.io/library/node:26.14.0-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/node:26.14.0-slim"
 "docker.io/library/node:24.20.0-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/node:24.20.0-slim"
 "docker.io/library/python:3.14.7-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/python:3.14.7-slim"
+"docker.io/library/python:3.14.11-slim": "registry.cn-beijing.aliyuncs.com/nineaiyu/python:3.14.11-slim"
 "docker.io/library/nginx:1.31.5-alpine": "registry.cn-beijing.aliyuncs.com/nineaiyu/nginx:1.31.5-alpine"
+"docker.io/library/nginx:1.31.10-alpine": "registry.cn-beijing.aliyuncs.com/nineaiyu/nginx:1.31.10-alpine"
 "mcr.microsoft.com/playwright:v1.63.0-noble": "registry.cn-beijing.aliyuncs.com/nineaiyu/playwright:v1.63.0-noble"
 "docker.io/catthehacker/ubuntu:act-latest": "registry.cn-beijing.aliyuncs.com/nineaiyu/ubuntu:act-latest"
