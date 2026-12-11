@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Bash syntax check (all *.sh)
         run: |
@@ -66,7 +66,7 @@ jobs:
   set-u-guard:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Runtime guard (set -u unbound variables)
         run: bash .github/scripts/set-u-guard.sh
