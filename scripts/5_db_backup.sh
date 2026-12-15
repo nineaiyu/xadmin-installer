@@ -57,7 +57,6 @@ function main() {
   # 备份文件路径经 DB_FILE 环境变量传入容器（路径含空格/元字符时不再拼进命令串）
   if ! docker run --rm --env-file="${CONFIG_FILE}" -e DB_FILE="${DB_FILE}" -i --network=xadmin_net -v "${BACKUP_DIR}:${BACKUP_DIR}" "${db_images}" bash -c "${backup_cmd}"; then
     log_error "Backup failed!"
-    log_error "Backup failed!"
     rm -f "${DB_FILE}"
     exit 1
   else

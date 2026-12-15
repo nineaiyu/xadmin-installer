@@ -103,10 +103,16 @@ function prepare_image_files() {
       fi
     fi
     echo "Save image ${image} -> ${image_path}"
-    docker save "${image}" | zstd -f -q -o "${image_path}" &
-    echo "${image_id}" >"${md5_path}" &
+    # 逐镜像串行保存、保存成功后才写 .md5：原实现的 `docker save | zstd &` + 裸 `wait`
+    # （无参数时恒返回 0）会掩盖保存失败，留下被截断的 .zst 与匹配的 .md5，
+    # 下次打包命中「已保存」分支跳过，离线包会永久带着坏镜像（安装阶段才暴露）。
+    if ! docker save "${image}" | zstd -f -q -o "${image_path}"; then
+      log_error "Failed to save image ${image}"
+      rm -f "${image_path}" "${md5_path}"
+      exit 1
+    fi
+    echo "${image_id}" >"${md5_path}"
   done
-  wait
 }
 
 function main() {

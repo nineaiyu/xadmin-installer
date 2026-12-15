@@ -52,7 +52,7 @@ function set_ntp() {
 }
 
 function set_port() {
-    web_enable=$(get_config WEB_ENABLE)
+    web_enable=$(get_config WEB_ENABLED)
 
     if [[ "${web_enable}" != "0" ]]; then
         http_port=$(get_config HTTP_PORT)

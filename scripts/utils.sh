@@ -1189,9 +1189,12 @@ function installation_log() {
 
 function get_host_ip() {
   local default_ip="127.0.0.1"
-  host=$(command -v hostname &>/dev/null && hostname -I | cut -d ' ' -f1)
+  # `|| true` 必须保留：赋值语句的退出码取自命令替换，非零会被 set -e 直接放大成
+  # 整个脚本中止——hostname / ip 缺失、或 hostname 不支持 -I 时不兜底就永远走不到
+  # 下面的回落分支，安装/升级会停在「推导 ALLOWED_HOSTS」且没有任何提示
+  host=$(command -v hostname &>/dev/null && hostname -I 2>/dev/null | cut -d ' ' -f1 || true)
   if [ ! "${host}" ]; then
-      host=$(command -v ip &>/dev/null && ip addr | grep 'inet ' | grep -Ev '(127.0.0.1|inet6|docker)' | awk '{print $2}' | head -n 1 | cut -d / -f1)
+      host=$(command -v ip &>/dev/null && ip addr | grep 'inet ' | grep -Ev '(127.0.0.1|inet6|docker)' | awk '{print $2}' | head -n 1 | cut -d / -f1 || true)
   fi
   if [[ ${host} =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       echo "${host}"

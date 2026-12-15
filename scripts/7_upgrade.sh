@@ -8,7 +8,9 @@ BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 . "${BASE_DIR}/utils.sh"
 . "${BASE_DIR}/2_install_docker.sh"
 
-target=$1
+# ${1-}：直接执行本脚本（不经 xadmin.sh 的 install/upgrade 分支传参）时裸 $1 会在
+# set -u 下以 unbound 中止，主流程的「版本确认」提示永远走不到
+target=${1-}
 # 版本号归一化：文档形态是 `./xadmin.sh upgrade v5.0.1`，而镜像 tag 不含 v 前缀
 # （`nineaiyu/xadmin-server:5.0.1`）。不归一化会去拉 `xadmin-server:v5.0.1` 并以
 # manifest unknown 失败（实测）。

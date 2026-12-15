@@ -302,4 +302,21 @@ captcha_audience=$("${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; get_conf
 [[ "$("${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; get_config CAPTCHA_TICKET_SECRET")" == "${captcha_secret}" ]] ||
   fail "ensure_captcha_ticket_secret 重跑覆盖了已有密钥"
 
+# ---- 20. 直接执行升级脚本（不经 xadmin.sh 传参）不得因裸 $1 中止 ----
+out=$("${BASH_BIN}" -c "set -u; source '${work}/scripts/7_upgrade.sh'; printf %s \"\${target}\"" 2>&1) || {
+  echo "${out}"
+  fail "7_upgrade.sh 无参加载中止（target=\$1 未兜底？）"
+}
+[[ -z "${out}" ]] || fail "无参时 target 应为空（得到 '${out}'）"
+
+# ---- 21. 本机 IP 推导：hostname -I 不可用时必须回落，不能被 set -e 放大成中止 ----
+mkdir -p "${tmp}/bin-badhostname"
+printf '#!/bin/sh\nexit 1\n' >"${tmp}/bin-badhostname/hostname"
+chmod +x "${tmp}/bin-badhostname/hostname"
+out=$(PATH="${tmp}/bin-badhostname:${PATH}" "${BASH_BIN}" -euo pipefail -c "source '${work}/scripts/utils.sh'; get_host_ip" 2>&1) || {
+  echo "${out}"
+  fail "hostname -I 不可用时 get_host_ip 中止（赋值语句的非零退出码被 set -e 放大？）"
+}
+[[ -n "${out}" ]] || fail "get_host_ip 未输出任何地址（回落分支失效）"
+
 echo "set -u runtime guard passed"

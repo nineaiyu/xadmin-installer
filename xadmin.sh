@@ -128,7 +128,13 @@ function restart() {
 
 function check_update() {
   current_version=$(get_current_version)
-  tmp_version=$(get_latest_version)
+  # 离线目标机（本安装包的主场景）上 get_latest_version 的 curl/grep 管道必然非零，
+  # 赋值语句会把该退出码放大成 set -e 中止：用户只看到裸退出码、没有任何原因说明
+  tmp_version=$(get_latest_version || true)
+  if [[ -z "${tmp_version}" ]]; then
+    log_error "Failed to fetch the latest version; check access to api.github.com (or upgrade manually)"
+    exit 1
+  fi
   latest_version=${tmp_version/v/}
   if [[ "${current_version}" == "${latest_version}" ]]; then
     echo_green "The current version is up to date: ${latest_version}"

@@ -31,7 +31,7 @@ function load_image_files() {
     echo -n "${image} <= ${IMAGE_DIR}/${filename} "
     md5_filename=$(basename "${image}").md5
     md5_path=${IMAGE_DIR}/${md5_filename}
-    image_id=$(docker inspect -f "{{.ID}}" "${image}" 2&>/dev/null || echo "")
+    image_id=$(docker inspect -f "{{.ID}}" "${image}" 2>/dev/null || echo "")
     saved_id=""
 
     if [[ -f "${md5_path}" ]]; then
