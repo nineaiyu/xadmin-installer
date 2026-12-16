@@ -9,15 +9,6 @@ function check_root() {
   [[ "$(id -u)" == 0 ]]
 }
 
-function is_confirm() {
-  read -r confirmed
-  if [[ "${confirmed}" == "y" || "${confirmed}" == "Y" || ${confirmed} == "" ]]; then
-    return 0
-  else
-    return 1
-  fi
-}
-
 function random_str() {
   # 凭据生成一律走 /dev/urandom：历史上存在 dmidecode 硬件指纹的确定性分支，
   # 同机重装凭据恒定、特定硬件可预测，已删除——不要恢复任何基于机器指纹的种子。
@@ -195,6 +186,20 @@ function get_images() {
   done
   echo "nineaiyu/xadmin-server:${VERSION}"
   echo "nineaiyu/xadmin-web:${VERSION}"
+}
+
+# 第三方镜像短名 → Docker Hub 上游名（与 utils/base-images.yml 的映射键一一对应：
+# 官方 library 镜像补 library/ 段，pgvector 的上游 repo 与本地短名不同）。
+# 只覆盖 get_images 实际产出的第三方镜像；输出为空 = 按原样拉取（自有镜像 nineaiyu/xadmin-*）。
+function third_party_image_source() {
+  local image=$1 repo tag
+  repo="${image%%:*}"
+  [[ "${repo}" != "${image}" ]] || return 0
+  tag="${image#*:}"
+  case "${repo}" in
+    redis | mariadb) echo "docker.io/library/${repo}:${tag}" ;;
+    pgvector) echo "docker.io/pgvector/pgvector:${tag}" ;;
+  esac
 }
 
 function read_from_input() {
@@ -434,6 +439,23 @@ function prepare_config() {
     chmod 750 "${data_dir}"
   fi
 
+  # 第三方插件持久化目录（compose 挂载 ${VOLUME_DIR}/server/plugins）：提前创建并交给容器
+  # 运行用户（5.0 起镜像 USER 1001；4.2.x root 亦可写），避免首次挂载由 docker 以 root
+  # 创建导致容器内解包 PermissionError。9_package.sh 解包前会按镜像声明再次校正属主。
+  local plugins_dir
+  plugins_dir="${volume_dir}/server/plugins"
+  if [[ -n "${volume_dir}" ]]; then
+    if mkdir -p "${plugins_dir}" 2>/dev/null; then
+      chmod 755 "${plugins_dir}" 2>/dev/null || true
+      if [[ "$(id -u)" == "0" ]]; then
+        chown 1001:1001 "${plugins_dir}" 2>/dev/null ||
+          log_warn "调整 ${plugins_dir} 属主为 1001:1001 失败，插件安装时容器可能无法写入"
+      fi
+    else
+      log_warn "创建插件目录失败: ${plugins_dir}（安装 .xadminpkg 时再处理）"
+    fi
+  fi
+
   if [[ "$(uname -m)" == "aarch64" ]]; then
     sed -i "s/# ignore-warnings ARM64-COW-BUG/ignore-warnings ARM64-COW-BUG/g" "${CONFIG_DIR}/redis/redis.conf"
   fi
@@ -588,12 +610,18 @@ function get_latest_version() {
     sed 's/\"//g;s/,//g;s/ //g'
 }
 
-function image_has_prefix() {
-  if [[ $1 =~ xadmin.* ]]; then
-    echo "1"
-  else
-    echo "0"
-  fi
+# 镜像引用是否已带 registry 主机（首段含 . / :端口，或就是 localhost）。
+# 这类引用不能再拼 DOCKER_IMAGE_PREFIX，否则会拼出 prefix/原始registry/… 的无效路径。
+function image_has_registry() {
+  local first="${1%%/*}"
+  [[ "${1}" == */* ]] || return 1
+  [[ "${first}" == *.* || "${first}" == *:* || "${first}" == "localhost" ]]
+}
+
+# 镜像是否已带自有命名空间（nineaiyu/…）。旧实现用未锚定的 `xadmin.*` 子串匹配：
+# 名字里任何位置出现 xadmin 都算「已带前缀」，语义与函数名不符，改判首段是否有命名空间。
+function image_has_namespace() {
+  [[ "${1%%:*}" == nineaiyu/* ]]
 }
 
 function get_db_migrate_compose_cmd() {
@@ -701,12 +729,17 @@ function init_mariadb_tz_info() {
   if [[ "${DB_HOST}" == "mysql" ]]; then
     if ! wait_container_healthy xadmin-mysql 300; then
       log_error "Database container xadmin-mysql failed to become healthy; check 'docker logs xadmin-mysql'"
-      exit 1
+      return 1
     fi
     sql_cmd='mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -P$DB_PORT -p$MARIADB_ROOT_PASSWORD  mysql'
-    docker exec -it xadmin-${DB_HOST} bash -c "${sql_cmd}"  || {
+    # 只加 -i（stdin + 输出透传），不要 -t：-t 要求宿主机 stdin 是终端，
+    # quick_start.sh 的 curl|bash、CI、`< /dev/null` 等非交互安装会直接报
+    # "the input device is not a TTY" 并失败。命令本身是容器内的 shell 管道，
+    # 不需要伪终端；失败时返回 1（调用方按「时区数据非关键」告警继续），
+    # 不用 exit 1 把整个安装中止在半途
+    docker exec -i xadmin-${DB_HOST} bash -c "${sql_cmd}"  || {
       log_error "Failed to import tz info!"
-      exit 1
+      return 1
       }
   fi
 }
@@ -1115,11 +1148,20 @@ function pull_image() {
 
   echo "[${image}] pulling"
   full_image_path="${image}"
-  if [[ -n "${DOCKER_IMAGE_PREFIX}" ]]; then
-    if [[ $(image_has_prefix "${image}") != "1" ]]; then
-      full_image_path="${DOCKER_IMAGE_PREFIX}/nineaiyu/${image}"
+  if ! image_has_registry "${image}"; then
+    if [[ -n "${DOCKER_IMAGE_PREFIX}" ]]; then
+      if image_has_namespace "${image}"; then
+        full_image_path="${DOCKER_IMAGE_PREFIX}/${image}"
+      else
+        full_image_path="${DOCKER_IMAGE_PREFIX}/nineaiyu/${image}"
+      fi
     else
-      full_image_path="${DOCKER_IMAGE_PREFIX}/${image}"
+      # 无镜像前缀时直连 Docker Hub：短名（pgvector:pg17）会被 Hub 解析成
+      # library/pgvector（实际不存在），必须换成上游名再拉，随后 retag 回短名供 compose 使用
+      source_image=$(third_party_image_source "${image}")
+      if [[ -n "${source_image}" ]]; then
+        full_image_path="${source_image}"
+      fi
     fi
   fi
 

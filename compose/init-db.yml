@@ -4,10 +4,15 @@ services:
     container_name: xadmin-server
     hostname: xadmin-server
     command: sleep
+    environment:
+      # 与镜像 ENV / entrypoint.sh 的 PYTHONPATH 同步维护：工作区成员包 + 第三方插件持久化目录
+      PYTHONPATH: "/data/xadmin-server/packages/xadmin-common:/data/xadmin-server/packages/xadmin-demo:/data/xadmin-server/packages/xadmin-devtools:/data/xadmin-server/packages/xadmin-chat:/data/xadmin-server/packages/xadmin-dataset:/data/xadmin-server/packages/xadmin-ai:/data/xadmin-server/packages/xadmin-approval:/data/xadmin-server/packages/xadmin-auth-extras:/data/xadmin-server/plugins"
     env_file:
       - ${CONFIG_FILE}
     volumes:
       - ${VOLUME_DIR}/server/data:/data/xadmin-server/data
+      # 迁移/初始化容器同样需要加载第三方插件目录
+      - ${VOLUME_DIR}/server/plugins:/data/xadmin-server/plugins
     # 日志上限兜底：与常驻服务同一口径（迁移/初始化输出同样可堆积）
     logging:
       driver: json-file

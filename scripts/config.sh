@@ -8,6 +8,7 @@ BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 . "${BASE_DIR}/utils.sh"
 
 action=${1-}
+preset=${2-}
 flag=0
 
 function usage() {
@@ -21,6 +22,8 @@ function usage() {
     echo "  port             Configuration service port"
     echo "  ssl              Configuration web ssl"
     echo "  env              Configuration xadmin environment"
+    echo "  profile [core|standard|full]"
+    echo "                   Show or set the module preset (MODULE_PRESET, takes effect after restart)"
 }
 
 function backup_config() {
@@ -154,11 +157,53 @@ function set_env() {
     done
 }
 
-function main() {
-    if [ ! -f "${CONFIG_FILE}" ]; then
+function set_profile() {
+    local value="${1-}"
+    local current
+    if [[ -f "${CONFIG_FILE}" ]]; then
+        current=$(get_config MODULE_PRESET)
+    else
+        current=""
+    fi
+    if [[ -z "${current}" ]]; then
+        current="full"
+    fi
+    if [[ -z "${value}" ]]; then
+        echo "MODULE_PRESET=${current}"
+        echo "Options: core, standard, full"
+        echo "Usage: ./xadmin.sh config profile [core|standard|full]"
+        return
+    fi
+    case "${value}" in
+    core | standard | full) ;;
+    *)
+        log_error "Invalid MODULE_PRESET: ${value} (allowed: core, standard, full)"
+        exit 1
+        ;;
+    esac
+    if [[ ! -f "${CONFIG_FILE}" ]]; then
         log_error "Configuration file not found: ${CONFIG_FILE}"
         exit 1
     fi
+    backup_config
+    set_config MODULE_PRESET "${value}"
+    echo "MODULE_PRESET=${value} (saved to ${CONFIG_FILE})"
+    echo "Restart services to apply: ./xadmin.sh restart"
+}
+
+function main() {
+    # 只有「读/改已有配置」的子命令才要求 config.txt 存在：init 的职责就是首次生成
+    # 该文件（prepare_config 负责从 config-example.txt 复制），help/未知子命令只打印
+    # 用法。曾经的无条件校验让 `config init`（新机器上唯一有意义的场景）与
+    # `config --help` 一律以 "Configuration file not found" 退出
+    case "${action}" in
+    port | ssl | env)
+        if [ ! -f "${CONFIG_FILE}" ]; then
+            log_error "Configuration file not found: ${CONFIG_FILE}"
+            exit 1
+        fi
+        ;;
+    esac
 
     case "${action}" in
     init)
@@ -167,6 +212,9 @@ function main() {
     port)
         backup_config
         set_port
+        ;;
+    profile)
+        set_profile "${preset}"
         ;;
     ntp)
         set_ntp

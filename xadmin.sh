@@ -51,6 +51,7 @@ function usage() {
   echo
   echo "Management Commands: "
   echo "  config            Configuration  Tools"
+  echo "  package           Offline package tools (verify|list|distro|install|upgrade|remove)"
   echo "  reconfig          Recreate containers with current configuration"
   echo "  start             Start     xAdmin"
   echo "  stop              Stop      xAdmin"
@@ -167,7 +168,10 @@ function main() {
 
   if [[ "${action}" == "help" || "${action}" == "h" || "${action}" == "-h" || "${action}" == "--help" ]]; then
     echo ""
-  elif [[ "${action}" == "install" || "${action}" == "config" || "${action}" == "reconfig" ]]; then
+  elif [[ "${action}" == "install" || "${action}" == "config" ]]; then
+    # 只有「不需要已有部署」的两条命令走这里。reconfig 要用 ${EXE} 下线旧编排，
+    # 必须进下面的分支取值：留在本组会让 ${EXE} 保持空串，`${EXE} down -v` 退化成
+    # 执行命令 `down`（command not found，退出码 127），reconfig 恒失败
     echo ""
   else
     pre_check || return 3
@@ -184,7 +188,18 @@ function main() {
     check_update
     ;;
   config)
-    bash "${SCRIPT_DIR}/config.sh" "$target"
+    if [[ ${#args[@]} -gt 1 ]]; then
+      bash "${SCRIPT_DIR}/config.sh" "${args[@]:1}"
+    else
+      bash "${SCRIPT_DIR}/config.sh" "$target"
+    fi
+    ;;
+  package)
+    if [[ ${#args[@]} -gt 1 ]]; then
+      bash "${SCRIPT_DIR}/9_package.sh" "${args[@]:1}"
+    else
+      bash "${SCRIPT_DIR}/9_package.sh"
+    fi
     ;;
   reconfig)
     ${EXE} down -v

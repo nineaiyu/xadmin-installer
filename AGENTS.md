@@ -12,12 +12,12 @@
 | `scripts/0_prepare.sh` ~ `8_uninstall.sh` | 分步流程脚本（`3_load_images.sh` 加载镜像、`4_install_xadmin.sh` 安装、`5_db_backup.sh`/`6_db_restore.sh` 备份恢复、`7_upgrade.sh` 升级） |
 | `scripts/utils.sh` | 公共函数（配置读写、容器健康、`perform_db_migrations`、`init_default_data`、`preflight_migration_check`、`ensure_pg_data_version`、`inplace_align_if_needed`、`pull_image`…） |
 | `scripts/config.sh` | `config` 命令实现（子命令 ntp / init / port / ssl / env；`config ssl` 把证书拷进 `${CONFIG_DIR}/nginx/cert` 并 chmod 600） |
-| `scripts/check_images.sh` | 镜像清单核对：`--check-mapping` 是**发版门禁**（缺映射 = 离线安装拉不到镜像）；季度核对流程见 README |
+| `scripts/check_images.sh` | 镜像清单核对：`--check-mapping` 是**发版门禁**（CI + 发版前，缺映射 = 离线安装拉不到镜像）；季度核对流程见 README |
 | `scripts/const.sh` / `static.env` | 常量与版本（`VERSION` 由 release-drafter 在 tarball 里 sed 替换） |
 | `compose/` | 服务编排（server / celery / web / init-db / postgres / mariadb / redis / lb / network；`lb.yml` 是 HTTPS 443 TLS 终止形态，把 `${CONFIG_DIR}/nginx/lb_http_server.conf` 挂成 `https_server.conf`——上游必须是 `web:51980`） |
 | `deploy/web/` | web 容器构建（nginx + acme.sh 证书） |
 | `utils/base-images.yml` | 第三方基础镜像清单：`sync-base-image-mirror.yml` 按它同步到阿里云，`check_images.sh --check-mapping` 按它核对 |
-| `.github/scripts/set-u-guard.sh` | `set -u` 陷阱回归用例（v 前缀归一化 / `SKIP_BACKUP_DB` / 回滚指引等 21 组），CI 跑 |
+| `.github/scripts/set-u-guard.sh` | `set -u` 陷阱回归用例（v 前缀归一化 / `SKIP_BACKUP_DB` / 回滚指引等 23 组），CI 跑 |
 | `config_init/` / `config-example.txt` | 配置模板；**不携带任何证书/私钥**，HTTPS 需 `config ssl` 导入 |
 
 `.env` 与 `compose/.env` 是指向 `config.txt` 的软链接——配置唯一来源是 `config.txt`；
@@ -25,11 +25,13 @@
 
 ## 二、改动约定
 
-1. **所有 `*.sh` 必须过 `bash -n` 与 shellcheck（warning 级）**。CI `scripts-check.yml` 有八道门：
+1. **所有 `*.sh` 必须过 `bash -n` 与 shellcheck（warning 级）**。CI `scripts-check.yml` 有九道门：
    bash -n 全量、入口脚本存在性（`xadmin.sh` / `quick_start.sh` / `scripts/7_upgrade.sh`）、
-   `set-u-guard.sh` 用例（21 组，含回滚指引/恢复停服/备份回填/票据密钥补齐/无参升级/
-   本机 IP 回落）、`https-cert-guard.sh`
-   （证书缺失/示例私钥 fail-closed）、shellcheck（0 warning 基线）、合并 compose config 校验、
+   `set-u-guard.sh` 用例（23 组，含回滚指引/恢复停服/备份回填/票据密钥补齐/无参升级/
+   本机 IP 回落/无配置时 config 初始化与帮助/reconfig 编排下线）、`https-cert-guard.sh`
+   （证书缺失/示例私钥 fail-closed）、shellcheck（0 warning 基线）、
+   `check_images.sh --check-mapping`（第三方镜像离线映射完整性：compose 里每个第三方镜像
+   都要在 `utils/base-images.yml` 有映射，漏映射 = 离线安装拉不到镜像）、合并 compose config 校验、
    裸 `$SKIP_*` 引用 grep 门、inplace 对齐接线 grep 门。
    本地自查：`for f in $(find . -name '*.sh' -type f); do bash -n "$f" || echo "FAIL $f"; done`
 2. **失败即退**：脚本用 `set -euo pipefail`。目标机（CentOS 7）自带 **bash 4.2**，不要用 4.4
@@ -47,6 +49,9 @@
    pgvector）。**改第三方镜像版本要四处同步**：`compose/*.yml`、`scripts/utils.sh`
    （`get_images` / `get_db_info` 里硬编码同一串）、`utils/base-images.yml`、
    `check_images.sh --check-mapping`——漏任何一处就是离线安装/备份恢复拉不到镜像。
+   **新增第三方镜像还要补第五处**：`scripts/utils.sh` 的 `third_party_image_source`
+   （短名 → Docker Hub 上游名；直连形态靠它把 `pgvector:pg17` 换成 `pgvector/pgvector:pg17`），
+   `set-u-guard.sh` 会拿它逐条对账 `utils/base-images.yml`。
 5. **升级链路不可跳步**：`upgrade` 的顺序是「版本门槛 → preflight（磁盘 ≥5GiB / 关键容器
    健康 / 备份目录可写）→ 配置迁移 → 加载镜像 → 备份 DB + 配置 → 停服 → 迁移账本认领
    （`upgrade_ledger --apply`）→ `migrate` → `post_upgrade` → Docker 工具升级 →
@@ -79,6 +84,11 @@
 12. **`pull_image` 运行期形态**：阿里云前缀 `registry.cn-beijing.aliyuncs.com` 硬编码在
     `utils.sh`；`IMAGE_PULL_POLICY=Always` 强制重拉；`BUILD_ARCH` 映射 `--platform`；
     拉取后 retag 回本地短名（与 compose 的 `${REGISTRY:-docker.io}` 形态配合）。
+    拉取目标按三种形态判定：**已带 registry 主机**（如 `registry.example.com/...`）原样拉取、
+    不拼前缀；**有前缀**（镜像加速 `DOCKER_IMAGE_MIRROR=1` 或自定义 `DOCKER_IMAGE_PREFIX`）
+    拼成 `前缀/nineaiyu/...`（自有镜像已带 `nineaiyu/` 时不重复拼）；**无前缀**（直连 Docker Hub）
+    时第三方短名经 `third_party_image_source` 换成上游名（`pgvector:pg17` →
+    `docker.io/pgvector/pgvector:pg17`），自有镜像原样。三种形态由 `set-u-guard.sh` 断言。
 
 ## 三、验证
 

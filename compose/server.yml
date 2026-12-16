@@ -7,10 +7,15 @@ services:
       core: 0
     restart: always
     command: start web
+    environment:
+      # 与镜像 ENV / entrypoint.sh 的 PYTHONPATH 同步维护：工作区成员包 + 第三方插件持久化目录
+      PYTHONPATH: "/data/xadmin-server/packages/xadmin-common:/data/xadmin-server/packages/xadmin-demo:/data/xadmin-server/packages/xadmin-devtools:/data/xadmin-server/packages/xadmin-chat:/data/xadmin-server/packages/xadmin-dataset:/data/xadmin-server/packages/xadmin-ai:/data/xadmin-server/packages/xadmin-approval:/data/xadmin-server/packages/xadmin-auth-extras:/data/xadmin-server/plugins"
     env_file:
       - ${CONFIG_FILE}
     volumes:
       - ${VOLUME_DIR}/server/data:/data/xadmin-server/data
+      # 第三方 .xadminpkg 解包目录（xadmin package install/upgrade 落在 <id>/）
+      - ${VOLUME_DIR}/server/plugins:/data/xadmin-server/plugins
     healthcheck:
       test: "curl -fsL http://localhost:8896/api/common/api/health > /dev/null"
       interval: 10s

@@ -319,4 +319,154 @@ out=$(PATH="${tmp}/bin-badhostname:${PATH}" "${BASH_BIN}" -euo pipefail -c "sour
 }
 [[ -n "${out}" ]] || fail "get_host_ip 未输出任何地址（回落分支失效）"
 
+# ---- 22. 没有配置文件时 config --help 可用、config init 能生成配置 ----
+# 原实现在 main() 里无条件要求 CONFIG_FILE 存在：新机器上 `config init`
+# （首次生成配置的唯一入口）与 `config --help` 一律以
+# "Configuration file not found" 退出，帮助与初始化两条路径都不可用
+noconf="${tmp}/nocfg"
+mkdir -p "${noconf}"
+cp -R scripts "${noconf}/scripts"
+cp static.env "${noconf}/static.env"
+cp config-example.txt "${noconf}/config-example.txt"
+cp -R config_init "${noconf}/config_init"
+# prepare_config 会把 compose/.env 软链到配置文件（真实安装包里 compose/ 一定存在）
+mkdir -p "${noconf}/compose"
+sed_inplace "s#^export CONFIG_DIR=.*#export CONFIG_DIR='${noconf}/cfg'#" "${noconf}/scripts/const.sh"
+
+out=$("${BASH_BIN}" "${noconf}/scripts/config.sh" --help 2>&1) || {
+  echo "${out}"
+  fail "缺少配置文件时 config --help 中止"
+}
+grep -q "Usage" <<<"${out}" || {
+  echo "${out}"
+  fail "config --help 未打印用法"
+}
+
+out=$("${BASH_BIN}" "${noconf}/scripts/config.sh" init 2>&1) || true
+grep -q "Configuration file not found" <<<"${out}" && {
+  echo "${out}"
+  fail "缺少配置文件时 config init 被预检拦下（首次生成配置的唯一入口）"
+}
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  # BSD sed 不支持 set_config 用的 `sed -i`（GNU 语法），macOS 本地只能校验
+  # 「不再被预检拦下」；完整跑通由 Linux（CI / 目标机）覆盖
+  echo "[skip] config init 完整生成校验（BSD sed 环境）"
+else
+  "${BASH_BIN}" "${noconf}/scripts/config.sh" init >"${tmp}/out22" 2>&1 || {
+    cat "${tmp}/out22"
+    fail "缺少配置文件时 config init 中止（首次生成配置的唯一入口）"
+  }
+  [[ -f "${noconf}/cfg/config.txt" ]] || fail "config init 未生成 config.txt"
+fi
+
+# ---- 23. reconfig 必须真的把 compose 命令行交给 docker ----
+# xadmin.sh 的 reconfig 分支使用 ${EXE}；一旦它被归到「不需要已有部署」的分组，
+# ${EXE} 保持空串，`${EXE} down -v` 退化成执行命令 `down`（command not found，127）。
+# xadmin.sh 拒绝在 Darwin 执行，且脚本用到 bash 4 的 ${var^^}，仅 Linux 校验。
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  echo "[skip] reconfig 行为校验（xadmin.sh 仅面向 Linux）"
+else
+  cp xadmin.sh "${work}/xadmin.sh"
+  cp config-example.txt "${work}/config-example.txt"
+  cp -R config_init "${work}/config_init"
+  mkdir -p "${work}/compose"
+  mkdir -p "${tmp}/bin-reconfig"
+  {
+    printf '#!/bin/sh\n'
+    printf 'echo "$*" >>"%s/reconfig-calls.log"\n' "${tmp}"
+    printf 'case "$*" in *inspect*) echo healthy ;; esac\n'
+    printf 'exit 0\n'
+  } >"${tmp}/bin-reconfig/docker"
+  chmod +x "${tmp}/bin-reconfig/docker"
+  : >"${tmp}/reconfig-calls.log"
+  out=$(cd "${work}" && PATH="${tmp}/bin-reconfig:${PATH}" "${BASH_BIN}" ./xadmin.sh reconfig </dev/null 2>&1) || {
+    echo "${out}"
+    fail "reconfig 中止（\${EXE} 未解析？）"
+  }
+  grep -q "down -v" "${tmp}/reconfig-calls.log" || {
+    echo "${out}"
+    fail "reconfig 未调用 docker compose down -v（\${EXE} 未解析？）"
+  }
+fi
+
+# ---- 24. 拉取目标：直连 Docker Hub 时第三方短名必须换上游名，带前缀/已带 registry 不得重复拼 ----
+# get_images 产出短名（pgvector:pg17 / redis:8.10.4），而 Docker Hub 上没有 library/pgvector；
+# 直连形态（DOCKER_IMAGE_MIRROR=0 且 DOCKER_IMAGE_PREFIX 为空）若按短名拉必然失败。
+# 上游名以 utils/base-images.yml 的映射键为唯一依据，故这里逐条对账。
+short_images=$("${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; get_images")
+[[ -n "${short_images}" ]] || fail "get_images 无输出"
+while IFS= read -r img; do
+  [[ -n "${img}" ]] || continue
+  case "${img}" in
+    */*) continue ;; # 自有镜像（nineaiyu/xadmin-*）不参与短名映射
+  esac
+  src=$("${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; third_party_image_source '${img}'")
+  [[ -n "${src}" ]] || fail "第三方镜像 ${img} 缺少 Docker Hub 上游名映射"
+  [[ "${src}" == *":${img#*:}" ]] || fail "上游名 tag 与短名不一致：${src} vs ${img}"
+  grep -q "\"${src}\":" "${REPO_ROOT}/utils/base-images.yml" ||
+    fail "上游名 ${src} 不在 utils/base-images.yml 的映射键中"
+done <<<"${short_images}"
+
+# 桩 docker：image inspect 一律失败（强制走真实拉取分支），其余调用记进日志
+mkdir -p "${tmp}/bin-pull"
+cat >"${tmp}/bin-pull/docker" <<EOS
+#!/bin/sh
+echo "\$*" >>"${tmp}/pull-calls.log"
+case "\$*" in
+  "image inspect"*) exit 1 ;;
+esac
+exit 0
+EOS
+chmod +x "${tmp}/bin-pull/docker"
+
+pull_target() {
+  local name="$1" image="$2" expect="$3"
+  shift 3
+  : >"${tmp}/pull-calls.log"
+  if ! PATH="${tmp}/bin-pull:${PATH}" env "$@" "${BASH_BIN}" -c \
+    "set -u; source '${work}/scripts/utils.sh'; pull_image '${image}'" >"${tmp}/out24-${name}" 2>&1; then
+    cat "${tmp}/out24-${name}"
+    fail "pull_image ${name} 中止"
+  fi
+  grep -qxF "pull ${expect}" "${tmp}/pull-calls.log" || {
+    cat "${tmp}/pull-calls.log"
+    fail "pull_image ${name} 未拉取 ${expect}"
+  }
+}
+
+# 直连：短名换上游名（pgvector 的 repo 段与短名不同；redis 属于官方 library 镜像）
+pull_target direct-pgvector pgvector:pg17 docker.io/pgvector/pgvector:pg17 \
+  DOCKER_IMAGE_MIRROR=0 IMAGE_PULL_POLICY=IfNotPresent
+grep -qxF "tag docker.io/pgvector/pgvector:pg17 pgvector:pg17" "${tmp}/pull-calls.log" || {
+  cat "${tmp}/pull-calls.log"
+  fail "上游名拉取后未 retag 回短名（compose 用的是短名）"
+}
+pull_target direct-redis redis:8.10.4 docker.io/library/redis:8.10.4 \
+  DOCKER_IMAGE_MIRROR=0 IMAGE_PULL_POLICY=IfNotPresent
+
+# 镜像加速：阿里云仓 nineaiyu 命名空间（与 sync-base-image-mirror 的落点一致）
+pull_target mirror-mode pgvector:pg17 registry.cn-beijing.aliyuncs.com/nineaiyu/pgvector:pg17 \
+  DOCKER_IMAGE_MIRROR=1 IMAGE_PULL_POLICY=IfNotPresent
+# 自定义前缀：第三方短名补 nineaiyu/ 段
+pull_target custom-prefix pgvector:pg17 my.reg.example.com/mirror/nineaiyu/pgvector:pg17 \
+  DOCKER_IMAGE_MIRROR=0 DOCKER_IMAGE_PREFIX=my.reg.example.com/mirror IMAGE_PULL_POLICY=IfNotPresent
+# 自有镜像已带 nineaiyu/：不得再补一段 nineaiyu/
+pull_target own-image nineaiyu/xadmin-server:5.1.1 my.reg.example.com/mirror/nineaiyu/xadmin-server:5.1.1 \
+  DOCKER_IMAGE_MIRROR=0 DOCKER_IMAGE_PREFIX=my.reg.example.com/mirror IMAGE_PULL_POLICY=IfNotPresent
+# 已带 registry 主机：原样拉取，不能再拼前缀
+pull_target registry-image registry.example.com/nineaiyu/redis:8.10.4 registry.example.com/nineaiyu/redis:8.10.4 \
+  DOCKER_IMAGE_MIRROR=0 DOCKER_IMAGE_PREFIX=my.reg.example.com/mirror IMAGE_PULL_POLICY=IfNotPresent
+
+# 命名空间判定本身（旧实现是未锚定的 `xadmin.*` 子串匹配）
+"${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; image_has_namespace nineaiyu/xadmin-web:9.9.9" ||
+  fail "image_has_namespace 未识别 nineaiyu/xadmin-web"
+if "${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; image_has_namespace pgvector:pg17"; then
+  fail "image_has_namespace 误判第三方短名"
+fi
+"${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; image_has_registry registry.example.com/nineaiyu/redis:8.10.4" ||
+  fail "image_has_registry 未识别带 registry 主机的引用"
+if "${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; image_has_registry nineaiyu/xadmin-server:5.1.1"; then
+  fail "image_has_registry 误判 Docker Hub 命名空间引用"
+fi
+
 echo "set -u runtime guard passed"

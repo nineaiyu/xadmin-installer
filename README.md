@@ -21,7 +21,9 @@ $ ./xadmin.sh install
 | `./xadmin.sh install` | 安装（版本取 `static.env`） |
 | `./xadmin.sh upgrade [vX.Y.Z]` | 升级（版本缺省取 `static.env`；流程见下） |
 | `./xadmin.sh check_update` | 检查最新版本并发起升级 |
-| `./xadmin.sh config <ntp\|init\|port\|ssl\|env>` | 配置工具（NTP / 初始化 / 端口 / 证书 / 环境变量） |
+| `./xadmin.sh config <ntp\|init\|port\|ssl\|env\|profile>` | 配置工具（NTP / 初始化 / 端口 / 证书 / 环境变量 / 模块预设） |
+| `./xadmin.sh config profile [core\|standard\|full]` | 查看或设置模块预设 `MODULE_PRESET`（写入 `config.txt`，重启生效） |
+| `./xadmin.sh package <verify\|list\|distro\|install\|upgrade\|remove>` | 离线 `.xadminpkg` 包与 Distro 命令（在 `xadmin-server` 容器内执行服务端 `xadmin` CLI） |
 | `./xadmin.sh reconfig` | 按当前配置重建容器（`down -v` + 配置初始化） |
 | `./xadmin.sh start` / `restart` / `stop` / `close` / `down` | 启停：`stop` = 全量下线（删网络，保留 bind mount 数据）；`close` 只停业务容器 |
 | `./xadmin.sh status` | 查看容器状态 |
@@ -53,6 +55,23 @@ $ ./xadmin.sh install
 > `xadmin-web:4.2.5` 已同步到镜像仓；基础镜像清单见 `utils/base-images.yml`，
 > web 镜像用 `gh workflow run sync-image-mirror.yml -f version=4.2.5` 补同步。
 
+### 离线包与模块预设
+
+`package` 子命令通过运行中的 `xadmin-server` 容器执行服务端统一 CLI（需要服务已启动；
+容器未运行会给出启动指引并非零退出）：
+
+| 子命令 | 说明 |
+|--------|------|
+| `./xadmin.sh package verify <file.xadminpkg> [--key <pub>]` | 校验归档完整性 / checksums / sbom / 可选 Ed25519 签名，退出码透传 |
+| `./xadmin.sh package list [ARGS...]` | 列出容器内可发现的包与模块（透传服务端参数，如 `--json`） |
+| `./xadmin.sh package distro <plan\|build\|verify> [ARGS...]` | 委托 `xadmin distro`；`build --output <host路径>` 与 `verify <host锁文件>` 自动在宿主与容器间搬运锁文件 |
+| `./xadmin.sh package install <file.xadminpkg> [--key <pub>]` | 校验 → 解包到 `${VOLUME_DIR}/server/plugins/<id>/`（`manifest.json` 写为 `xadmin.json`，归档备份到 `server/plugins_archive`）→ 幂等追加 `XADMIN_APPS` → 重建容器并等待健康 → 容器内执行 `xadmin package install <目录> --no-install --no-enable`（migrate / load_init_json / 权限点缺口扫描 / doctor） |
+| `./xadmin.sh package upgrade <file.xadminpkg> [--key <pub>]` | 同上；升级前先备份数据库（`${VOLUME_DIR}/db_backup`）与配置（`${VOLUME_DIR}/config_backup`），旧插件目录备份到 `${VOLUME_DIR}/server/plugins_backup/<id>-<时间戳>/`；失败时打印回滚指引（恢复 DB / 配置 / 插件目录 / 重启） |
+| `./xadmin.sh package remove <package_id>` | 备份并移除插件目录、从 `XADMIN_APPS` 摘除对应 app，数据库表与数据保留；需清数据时按提示显式执行 `xadmin package purge <id>` |
+
+`./xadmin.sh config profile [core|standard|full]` 读写 `config.txt` 的 `MODULE_PRESET`（默认 `full`），
+与服务端 `xadmin distro --preset` 的预设名称一致；修改后重启服务生效。
+
 ## 季度镜像核对（维护流程）
 
 本包是离线安装包形态，**没有 renovate**——第三方基础镜像（`compose/*.yml` 的
@@ -68,6 +87,7 @@ bash scripts/check_images.sh --online
 #    有更新则：改 compose 固定版本 → 同步 utils/base-images.yml → 重打私有镜像 → 安装回归
 
 # 3. 映射完整性校验（发版前必须通过；缺映射 = 离线安装拉不到镜像）
+#    CI scripts-check 已自动校验映射（每次 push / PR 跑），本地改动镜像后请再自查一次
 bash scripts/check_images.sh --check-mapping
 ```
 

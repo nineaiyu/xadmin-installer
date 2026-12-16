@@ -47,6 +47,11 @@ jobs:
       - name: Shellcheck (warning level)
         run: shellcheck -S warning xadmin.sh quick_start.sh scripts/*.sh .github/scripts/*.sh
 
+      # 离线安装的前置条件：compose 里每个第三方镜像都必须在 utils/base-images.yml
+      # 有离线映射，漏一条就是「用户装到一半拉不到镜像」。纯文本核对，无 Docker/网络依赖。
+      - name: Image mapping completeness (third-party images)
+        run: bash scripts/check_images.sh --check-mapping
+
       # 合并 compose 语法校验：单个 yml 依赖 network/env，必须整组渲染才能发现插值/依赖错误。
       # CONFIG_FILE 必须真实存在（compose 的 env_file/labels 会读取它）。
       - name: Compose config validation

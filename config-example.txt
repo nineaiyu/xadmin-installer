@@ -125,6 +125,14 @@ DOMAINS=
 # CELERY_ENABLED=0
 # WEB_ENABLED=0
 
+# Module preset (soft module pruning) read by the server as MODULE_PRESET:
+#   core     - minimal kernel modules
+#   standard - core plus common business modules
+#   full     - all modules enabled (default)
+# Change with './xadmin.sh config profile [core|standard|full]'; takes effect after restart
+#
+MODULE_PRESET=full
+
 ################################## Other Configuration ################################
 # The terminal uses the host HOSTNAME as the identifier, automatically generated during the first installation
 #
