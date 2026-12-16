@@ -6,7 +6,7 @@ services:
     command: sleep
     environment:
       # 与镜像 ENV / entrypoint.sh 的 PYTHONPATH 同步维护：工作区成员包 + 第三方插件持久化目录
-      PYTHONPATH: "/data/xadmin-server/packages/xadmin-common:/data/xadmin-server/packages/xadmin-demo:/data/xadmin-server/packages/xadmin-devtools:/data/xadmin-server/packages/xadmin-chat:/data/xadmin-server/packages/xadmin-dataset:/data/xadmin-server/packages/xadmin-ai:/data/xadmin-server/packages/xadmin-approval:/data/xadmin-server/packages/xadmin-auth-extras:/data/xadmin-server/plugins"
+      PYTHONPATH: "/data/xadmin-server/packages/xadmin-common:/data/xadmin-server/packages/xadmin-demo:/data/xadmin-server/packages/xadmin-devtools:/data/xadmin-server/packages/xadmin-chat:/data/xadmin-server/packages/xadmin-dataset:/data/xadmin-server/packages/xadmin-ai:/data/xadmin-server/packages/xadmin-approval:/data/xadmin-server/packages/xadmin-auth-extras:/data/xadmin-server/packages/xadmin-open-platform:/data/xadmin-server/plugins"
     env_file:
       - ${CONFIG_FILE}
     volumes:
