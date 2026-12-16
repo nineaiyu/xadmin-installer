@@ -848,7 +848,20 @@ function do_remove() {
   fi
   backup_xadmin_config || return 1
   backup_plugin_dir_if_exists "${plugin_dir}" || return 1
-  rm -rf "${plugin_dir}"
+  local removed_root="${PLUGINS_ROOT}/.removed"
+  if ! mkdir -p "${removed_root}"; then
+    log_error "Failed to create removed plugin tombstone directory: ${removed_root}"
+    return 1
+  fi
+  chmod 755 "${removed_root}" 2>/dev/null || true
+  chown_to_runtime_user "${removed_root}"
+  if [[ -e "${removed_root}/${package_id}" ]]; then
+    rm -rf "${removed_root:?}/${package_id:?}"
+  fi
+  if ! mv "${plugin_dir}" "${removed_root}/${package_id}"; then
+    log_error "Failed to move removed plugin directory into tombstone: ${removed_root}/${package_id}"
+    return 1
+  fi
   if [[ -n "${apps_raw}" ]]; then
     local -a apps=()
     IFS=',' read -r -a apps <<<"${apps_raw}"
@@ -870,7 +883,8 @@ function do_remove() {
   echo "Configuration backup: ${CONFIG_BACKUP_FILE}"
   echo "Database tables/data are kept. To purge them explicitly (back up first):"
   echo "  docker exec -i ${CONTAINER_NAME} python manage.py xadmin package purge ${package_id} --dry-run"
-  echo "  docker exec -i ${CONTAINER_NAME} python manage.py xadmin package purge ${package_id} --backup ${VOLUME_DIR_PATH}/server/plugins_backup/purge --confirm ${package_id}"
+  echo "  docker exec -i ${CONTAINER_NAME} python manage.py xadmin package purge ${package_id} --backup /data/xadmin-server/data/plugins_backup/purge --confirm ${package_id}"
+  echo "  (backup is stored on the host at ${VOLUME_DIR_PATH}/server/data/plugins_backup/purge)"
 }
 
 function main() {
