@@ -223,6 +223,32 @@ function clean_images() {
 # wait_container_healthy 已上移 utils.sh：备份/恢复/迁移等脚本同样需要有界健康等待，
 # 7_upgrade.sh 经 source utils.sh 继续可用
 
+# 有限重试探测应用健康端点：容器 healthy 后 celery_status 仍可能短暂为 false（启动抖动），
+# 核心依赖（status / db / redis）必须为 true；celery 未裁剪（CELERY_ENABLED != 0）时同时
+# 要求 celery_status 为 true。超时返回 1，由 verify_app_health 触发回滚指引，不无限阻塞。
+function wait_app_health_api() {
+  local attempts=${1:-12} interval=${2:-5} waited=0 body celery_required=1 enabled
+  enabled=$(get_config CELERY_ENABLED)
+  if [[ "${enabled}" == "0" ]]; then
+    celery_required=0
+  fi
+  while (( waited < attempts )); do
+    body=$(docker exec xadmin-server curl -fsL --max-time 10 http://localhost:8896/api/common/api/health 2>/dev/null || true)
+    if grep -Eq '"status"[[:space:]]*:[[:space:]]*true' <<<"${body}" \
+      && grep -Eq '"db_status"[[:space:]]*:[[:space:]]*true' <<<"${body}" \
+      && grep -Eq '"redis_status"[[:space:]]*:[[:space:]]*true' <<<"${body}" \
+      && { [[ "${celery_required}" == "0" ]] || grep -Eq '"celery_status"[[:space:]]*:[[:space:]]*true' <<<"${body}"; }; then
+      return 0
+    fi
+    waited=$((waited + 1))
+    if (( waited < attempts )); then
+      sleep "${interval}"
+    fi
+  done
+  log_error "API health check did not become ready (status / db_status / redis_status / celery_status)"
+  return 1
+}
+
 function verify_app_health() {
   local name enabled celery_found=0
   # server 是硬性要求：升级后不在运行列表即失败
@@ -259,6 +285,8 @@ function verify_app_health() {
     fi
   fi
   echo "  - containers are healthy"
+  wait_app_health_api || return 1
+  echo "  - API health verified (status / db / redis / celery)"
 }
 
 function start_and_verify() {

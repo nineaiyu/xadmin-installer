@@ -469,4 +469,49 @@ if "${BASH_BIN}" -c "source '${work}/scripts/utils.sh'; image_has_registry ninea
   fail "image_has_registry 误判 Docker Hub 命名空间引用"
 fi
 
+# ---- 26. 升级后 API 健康探测：celery_status 启动短波动有限重试，超时失败 ----
+mkdir -p "${tmp}/bin-health"
+cat >"${tmp}/bin-health/sleep" <<'EOS'
+#!/bin/sh
+exit 0
+EOS
+cat >"${tmp}/bin-health/docker" <<EOS
+#!/bin/sh
+count_file="${tmp}/health-calls.log"
+count=0
+[[ -f "\${count_file}" ]] && count=\$(cat "\${count_file}")
+count=\$((count + 1))
+printf '%s' "\${count}" >"\${count_file}"
+case "\${count}" in
+  1) printf '{"status":true,"db_status":true,"redis_status":true,"celery_status":false}' ;;
+  *) printf '{"status":true,"db_status":true,"redis_status":true,"celery_status":true}' ;;
+esac
+EOS
+chmod +x "${tmp}/bin-health/sleep" "${tmp}/bin-health/docker"
+: >"${tmp}/health-calls.log"
+PATH="${tmp}/bin-health:${PATH}" "${BASH_BIN}" -c \
+  "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; wait_app_health_api 3 0" ||
+  fail "wait_app_health_api 未在 celery_status 恢复后通过"
+
+# 始终 celery_status=false：重试耗尽必须返回非零（由 verify_app_health 走回滚指引）
+cat >"${tmp}/bin-health/docker" <<'EOS'
+#!/bin/sh
+printf '{"status":true,"db_status":true,"redis_status":true,"celery_status":false}'
+EOS
+chmod +x "${tmp}/bin-health/docker"
+if PATH="${tmp}/bin-health:${PATH}" "${BASH_BIN}" -c \
+  "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; wait_app_health_api 2 0" >/dev/null 2>&1; then
+  fail "wait_app_health_api 在 celery_status 持续 false 时不应通过"
+fi
+
+# CELERY_ENABLED=0（模块裁剪）：不要求 celery_status=true
+cat >"${tmp}/bin-health/docker" <<'EOS'
+#!/bin/sh
+printf '{"status":true,"db_status":true,"redis_status":true,"celery_status":false}'
+EOS
+chmod +x "${tmp}/bin-health/docker"
+PATH="${tmp}/bin-health:${PATH}" "${BASH_BIN}" -c \
+  "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; get_config() { printf '0'; }; wait_app_health_api 1 0" ||
+  fail "CELERY_ENABLED=0 时 wait_app_health_api 不应要求 celery_status"
+
 echo "set -u runtime guard passed"
