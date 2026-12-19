@@ -514,4 +514,17 @@ PATH="${tmp}/bin-health:${PATH}" "${BASH_BIN}" -c \
   "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; get_config() { printf '0'; }; wait_app_health_api 1 0" ||
   fail "CELERY_ENABLED=0 时 wait_app_health_api 不应要求 celery_status"
 
+# ---- 27. 无人值守主确认：INPLACE_ALIGN=1 跳过主确认；默认仍为 n（非交互退出 3）----
+INPLACE_ALIGN=1 "${BASH_BIN}" -c \
+  "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; read_from_input() { return 1; }; confirm_upgrade '6.0.0'" ||
+  fail "INPLACE_ALIGN=1 时 confirm_upgrade 应跳过主确认（无人值守 /dev/null 升级）"
+if INPLACE_ALIGN=0 "${BASH_BIN}" -c \
+  "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; read_from_input() { export \"\$1\"=\"\$4\"; }; confirm_upgrade '6.0.0'" >/dev/null 2>&1; then
+  fail "默认主确认值应为 n（非交互必须拒绝升级）"
+fi
+if INPLACE_ALIGN=1 "${BASH_BIN}" -c \
+  "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; confirm_upgrade ''" >/dev/null 2>&1; then
+  fail "目标版本为空时 INPLACE_ALIGN=1 也不应放行"
+fi
+
 echo "set -u runtime guard passed"

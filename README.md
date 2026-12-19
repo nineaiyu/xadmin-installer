@@ -43,7 +43,8 @@ $ ./xadmin.sh install
 升级脚本在迁移前先做**数据库体检**：判定为 `legacy-inplace-capable`（按域分表之前的旧库但结构可自动对齐）
 时会打印完整预演并询问是否执行**原地对齐**——表改名 / 补列 / 补表 / 内容类型与存量引用重指 / 账本重写，
 数据、主键、附件与自有 app 的表都保留，不需要清库重建。跳过用 `SKIP_INPLACE_ALIGN=1`（旧行为，
-对按域分表之前的库会失败）；二开 app 的旧引用改写见
+对按域分表之前的库会失败）；无人值守升级（CI / 演练）用 `INPLACE_ALIGN=1 ./xadmin.sh upgrade vX.Y.Z < /dev/null`
+（显式开关同时跳过主确认，交互态主确认默认仍为 `n`）；二开 app 的旧引用改写见
 `python manage.py legacy_rewrite_app_refs --app-path <你的 app> --tag <旧版本 tag>`。
 原地对齐由目标镜像的 `legacy_align` 执行：**5.0.1 及更早镜像没有该命令**，探询会判为「无法判定」
 并降级为标准路径（切分前旧库会失败），请升级到 5.0.2+（或按文档清库重建 + 回灌）。

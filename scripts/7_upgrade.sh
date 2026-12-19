@@ -359,17 +359,30 @@ function upgrade_compose() {
   fi
 }
 
+function confirm_upgrade() {
+  local to_version=$1 confirm="n"
+  if [[ -z "${to_version}" ]]; then
+    return 1
+  fi
+  # 无人值守（CI / 演练 / 灾备脚本）显式设置 INPLACE_ALIGN=1 时跳过主确认：
+  # 与文档「INPLACE_ALIGN=1 ./xadmin.sh upgrade vX.Y.Z 直接执行」口径一致，
+  # 否则 stdin 关闭（/dev/null）会按默认 n 退出 3，无人值守永远走不到预检。
+  if [[ "${INPLACE_ALIGN:-0}" == "1" ]]; then
+    return 0
+  fi
+  read_from_input confirm "Are you sure you want to update the current version to ${to_version} ?" "y/n" "${confirm}"
+  [[ "${confirm}" == "y" ]]
+}
+
 function main() {
   # 升级是停服+迁移的重操作：主确认默认 n（回车不升级），与 clean_images /
-  # preflight 的确认口径一致；无人值守自动化走 INPLACE_ALIGN=1 等显式开关
-  confirm="n"
+  # preflight 的确认口径一致；无人值守自动化走 INPLACE_ALIGN=1 等显式开关（跳过主确认）
   to_version="${VERSION}"
   if [[ -n "${target}" ]]; then
     to_version="${target}"
   fi
 
-  read_from_input confirm "Are you sure you want to update the current version to ${to_version} ?" "y/n" "${confirm}"
-  if [[ "${confirm}" != "y" || -z "${to_version}" ]]; then
+  if ! confirm_upgrade "${to_version}"; then
     exit 3
   fi
 
