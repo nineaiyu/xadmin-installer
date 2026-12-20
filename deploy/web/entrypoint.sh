@@ -97,7 +97,7 @@ server {
     # CSP 页面护栏：SPA 由 nginx 托管，django-csp 覆盖不到文档层；策略串须与
     # xadmin-server 的 server/settings/csp.py 保持一致（改策略需与主线 default.conf
     # 三处同步），report-uri 走 /api 反代到后端上报端点
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/common/api/csp-report" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' blob: 'sha256-9ojvDOAMTW3b620KiDCkBJwW12eWG2W0FXKE98R71ik='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/common/api/csp-report" always;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/acme-challenge;
@@ -198,7 +198,7 @@ server {
     # xadmin-server 的 server/settings/csp.py 保持一致（改策略需与主线 default.conf
     # 三处同步）；frame-ancestors 'self' 等价承担防点击劫持语义（与主线一致，
     # 不再另发 X-Frame-Options）
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/common/api/csp-report" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' blob: 'sha256-9ojvDOAMTW3b620KiDCkBJwW12eWG2W0FXKE98R71ik='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/common/api/csp-report" always;
 
     # api 服务
     location ~ ^/(api|ws|flower|media|api-docs) {

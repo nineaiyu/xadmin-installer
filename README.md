@@ -71,7 +71,8 @@ $ ./xadmin.sh install
 | `./xadmin.sh package remove <package_id>` | 备份并移除插件目录、从 `XADMIN_APPS` 摘除对应 app，数据库表与数据保留；需清数据时按提示显式执行 `xadmin package purge <id>` |
 
 `./xadmin.sh config profile [core|standard|full]` 读写 `config.txt` 的 `MODULE_PRESET`（默认 `full`），
-与服务端 `xadmin distro --preset` 的预设名称一致；修改后重启服务生效。
+与服务端 `xadmin distro --preset` 的预设名称一致；修改后重启服务生效。运行时插件宿主归 `plugin_runtime`
+模块（`standard` 预设含）；前端镜像默认 `full`，裁剪需 `VITE_MODULE_PRESET=<preset>` 重建客户端镜像。
 
 ## 季度镜像核对（维护流程）
 

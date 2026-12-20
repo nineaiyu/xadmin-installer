@@ -24,6 +24,9 @@ function usage() {
     echo "  env              Configuration xadmin environment"
     echo "  profile [core|standard|full]"
     echo "                   Show or set the module preset (MODULE_PRESET, takes effect after restart)"
+    echo "                   core: excludes plugin_runtime & devtools (runtime plugin host is NOT loaded)"
+    echo "                   standard: includes plugin_runtime (runtime plugin host available), excludes devtools"
+    echo "                   frontend images default to full; rebuild with VITE_MODULE_PRESET=<preset> to trim"
 }
 
 function backup_config() {
@@ -157,6 +160,18 @@ function set_env() {
     done
 }
 
+function profile_effect_notes() {
+    echo ""
+    echo "Module preset notes:"
+    echo "  - MODULE_PRESET only configures backend module trimming (saved to config.txt)."
+    echo "  - core excludes plugin_runtime and devtools: the runtime plugin host and its endpoints/admin API will NOT load, so installed/enabled runtime plugins will not start."
+    echo "  - standard includes plugin_runtime (runtime plugin host available) but excludes devtools (codegen page/endpoints)."
+    echo "  - full loads all modules (default)."
+    echo "  - Frontend images default to preset full (all pages bundled). To get trimmed frontend assets, rebuild the client image with VITE_MODULE_PRESET=<preset> (optional VITE_MODULE_ENABLE / VITE_MODULE_DISABLE):"
+    echo "      docker build -f xadmin-client/Dockerfile --build-arg VERSION=<version> --build-arg VITE_MODULE_PRESET=<preset> -t nineaiyu/xadmin-client:<version> xadmin-client"
+    echo "      (or in xadmin-client: VITE_MODULE_PRESET=<preset> pnpm build)"
+}
+
 function set_profile() {
     local value="${1-}"
     local current
@@ -172,6 +187,7 @@ function set_profile() {
         echo "MODULE_PRESET=${current}"
         echo "Options: core, standard, full"
         echo "Usage: ./xadmin.sh config profile [core|standard|full]"
+        profile_effect_notes
         return
     fi
     case "${value}" in
@@ -189,6 +205,7 @@ function set_profile() {
     set_config MODULE_PRESET "${value}"
     echo "MODULE_PRESET=${value} (saved to ${CONFIG_FILE})"
     echo "Restart services to apply: ./xadmin.sh restart"
+    profile_effect_notes
 }
 
 function main() {
