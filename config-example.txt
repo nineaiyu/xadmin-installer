@@ -133,6 +133,15 @@ DOMAINS=
 #
 MODULE_PRESET=full
 
+# Official package pin removal (hard package pruning) read by the server as PACKAGE_DISABLE:
+# listed optional official packages are left out of INSTALLED_APPS (tables and data are kept),
+# their modules are treated as disabled and dependents are cascaded off; invalid lists fail fast.
+#   available: ai, dataset, integrations, message, open_platform, approval (approval requires dataset too,
+#              e.g. PACKAGE_DISABLE=approval,dataset)
+# Comma-separated or JSON array; default empty = nothing removed. Rebuild the client image with matching
+# VITE_PACKAGE_DISABLE (or VITE_MODULE_DISABLE) for bundle pruning. Takes effect after restart.
+# PACKAGE_DISABLE=
+
 # Optional: container security options for plugin worker bubblewrap (bwrap) isolation.
 # 1 = start server/celery with seccomp=unconfined + systempaths=unconfined so bwrap can
 # create user/mount/pid namespaces and mount /proc inside a non-privileged container.
