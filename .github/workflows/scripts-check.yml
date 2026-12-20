@@ -63,7 +63,7 @@ jobs:
             docker compose --env-file config-example.txt \
             -f compose/network.yml -f compose/server.yml -f compose/celery.yml \
             -f compose/web.yml -f compose/redis.yml -f compose/postgres.yml \
-            -f compose/lb.yml config -q
+            -f compose/lb.yml -f compose/plugin-isolation.yml -f compose/plugin-isolation-celery.yml config -q
 
   # bash -n 只校验语法，抓不到 set -euo pipefail 下「引用未初始化变量」的运行期中止
   # （v5.0.0 安装器曾因此在 prepare_check_required_pkg 处直接退出）。这里用桩把几条

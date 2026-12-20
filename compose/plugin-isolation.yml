@@ -1,0 +1,9 @@
+# 可选：插件 worker 内置 bwrap 隔离的容器权限（PLUGIN_ISOLATION=1 时由 utils.sh 追加）。
+# 仅放开 bwrap 建立 user/mount/pid namespace 与重新挂载 /proc 所需的两项 docker 安全选项，
+# 不使用 --privileged、不增加 capability；默认部署不加载本文件。
+# 实测：uid=1001 非特权容器内 bwrap 0.12.0 可创建命名空间并挂载 /proc（宿主需允许非特权 userns）。
+services:
+  server:
+    security_opt:
+      - seccomp=unconfined
+      - systempaths=unconfined

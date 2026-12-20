@@ -27,6 +27,9 @@ function usage() {
     echo "                   core: excludes plugin_runtime & devtools (runtime plugin host is NOT loaded)"
     echo "                   standard: includes plugin_runtime (runtime plugin host available), excludes devtools"
     echo "                   frontend images default to full; rebuild with VITE_MODULE_PRESET=<preset> to trim"
+    echo "  plugin-isolation [0|1]"
+    echo "                   Show or set PLUGIN_ISOLATION (container security_opt for bwrap plugin isolation;"
+    echo "                   default 0, takes effect after restart; never uses --privileged)"
 }
 
 function backup_config() {
@@ -208,6 +211,53 @@ function set_profile() {
     profile_effect_notes
 }
 
+function plugin_isolation_notes() {
+    echo ""
+    echo "Plugin isolation notes:"
+    echo "  - PLUGIN_ISOLATION=1 adds only seccomp=unconfined and systempaths=unconfined to the server/celery containers"
+    echo "    (no --privileged, no extra capabilities), so the bundled bubblewrap (bwrap) can create namespaces and"
+    echo "    mount /proc for plugin worker isolation."
+    echo "  - The host must allow unprivileged user namespaces for containers (check kernel.apparmor_restrict_unprivileged_userns"
+    echo "    / kernel.unprivileged_userns_clone on the target machine)."
+    echo "  - Default is 0 (unchanged default deployment); restart services to apply: ./xadmin.sh restart"
+}
+
+function set_plugin_isolation() {
+    local value="${1-}"
+    local current
+    if [[ -f "${CONFIG_FILE}" ]]; then
+        current=$(get_config PLUGIN_ISOLATION "0")
+    else
+        current=""
+    fi
+    if [[ -z "${current}" ]]; then
+        current="0"
+    fi
+    if [[ -z "${value}" ]]; then
+        echo "PLUGIN_ISOLATION=${current}"
+        echo "Options: 0, 1"
+        echo "Usage: ./xadmin.sh config plugin-isolation [0|1]"
+        plugin_isolation_notes
+        return
+    fi
+    case "${value}" in
+    0 | 1) ;;
+    *)
+        log_error "Invalid PLUGIN_ISOLATION: ${value} (allowed: 0, 1)"
+        exit 1
+        ;;
+    esac
+    if [[ ! -f "${CONFIG_FILE}" ]]; then
+        log_error "Configuration file not found: ${CONFIG_FILE}"
+        exit 1
+    fi
+    backup_config
+    set_config PLUGIN_ISOLATION "${value}"
+    echo "PLUGIN_ISOLATION=${value} (saved to ${CONFIG_FILE})"
+    echo "Restart services to apply: ./xadmin.sh restart"
+    plugin_isolation_notes
+}
+
 function main() {
     # 只有「读/改已有配置」的子命令才要求 config.txt 存在：init 的职责就是首次生成
     # 该文件（prepare_config 负责从 config-example.txt 复制），help/未知子命令只打印
@@ -232,6 +282,9 @@ function main() {
         ;;
     profile)
         set_profile "${preset}"
+        ;;
+    plugin-isolation)
+        set_plugin_isolation "${preset}"
         ;;
     ntp)
         set_ntp

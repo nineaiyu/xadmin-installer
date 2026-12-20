@@ -133,6 +133,15 @@ DOMAINS=
 #
 MODULE_PRESET=full
 
+# Optional: container security options for plugin worker bubblewrap (bwrap) isolation.
+# 1 = start server/celery with seccomp=unconfined + systempaths=unconfined so bwrap can
+# create user/mount/pid namespaces and mount /proc inside a non-privileged container.
+# Never uses --privileged; the host must also allow unprivileged user namespaces.
+# Default 0 keeps the default deployment unchanged; takes effect after restart.
+# Change with './xadmin.sh config plugin-isolation [0|1]'
+#
+PLUGIN_ISOLATION=0
+
 ################################## Other Configuration ################################
 # The terminal uses the host HOSTNAME as the identifier, automatically generated during the first installation
 #

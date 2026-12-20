@@ -1,0 +1,8 @@
+# 可选：与 compose/plugin-isolation.yml 同口径，单独给 celery 服务加 security_opt。
+# 拆成独立文件是为了兼容 CELERY_ENABLED=0 / SERVER_ENABLED=0 的模块裁剪：
+# 若合并到单个 override，被裁剪的服务会因「只含 security_opt、无 image」而使 compose 校验失败。
+services:
+  celery:
+    security_opt:
+      - seccomp=unconfined
+      - systempaths=unconfined

@@ -21,8 +21,9 @@ $ ./xadmin.sh install
 | `./xadmin.sh install` | 安装（版本取 `static.env`） |
 | `./xadmin.sh upgrade [vX.Y.Z]` | 升级（版本缺省取 `static.env`；流程见下） |
 | `./xadmin.sh check_update` | 检查最新版本并发起升级 |
-| `./xadmin.sh config <ntp\|init\|port\|ssl\|env\|profile>` | 配置工具（NTP / 初始化 / 端口 / 证书 / 环境变量 / 模块预设） |
+| `./xadmin.sh config <ntp\|init\|port\|ssl\|env\|profile\|plugin-isolation>` | 配置工具（NTP / 初始化 / 端口 / 证书 / 环境变量 / 模块预设 / 插件隔离） |
 | `./xadmin.sh config profile [core\|standard\|full]` | 查看或设置模块预设 `MODULE_PRESET`（写入 `config.txt`，重启生效） |
+| `./xadmin.sh config plugin-isolation [0\|1]` | 查看或设置 `PLUGIN_ISOLATION`（给 server/celery 加 bwrap 所需的 compose `security_opt`；默认 0，重启生效） |
 | `./xadmin.sh package <verify\|list\|distro\|install\|upgrade\|remove>` | 离线 `.xadminpkg` 包与 Distro 命令（在 `xadmin-server` 容器内执行服务端 `xadmin` CLI） |
 | `./xadmin.sh reconfig` | 按当前配置重建容器（`down -v` + 配置初始化） |
 | `./xadmin.sh start` / `restart` / `stop` / `close` / `down` | 启停：`stop` = 全量下线（删网络，保留 bind mount 数据）；`close` 只停业务容器 |
@@ -73,6 +74,14 @@ $ ./xadmin.sh install
 `./xadmin.sh config profile [core|standard|full]` 读写 `config.txt` 的 `MODULE_PRESET`（默认 `full`），
 与服务端 `xadmin distro --preset` 的预设名称一致；修改后重启服务生效。运行时插件宿主归 `plugin_runtime`
 模块（`standard` 预设含）；前端镜像默认 `full`，裁剪需 `VITE_MODULE_PRESET=<preset>` 重建客户端镜像。
+
+`./xadmin.sh config plugin-isolation [0|1]` 读写 `config.txt` 的 `PLUGIN_ISOLATION`（默认 `0`，不改变默认部署）：
+置 `1` 后 `server` / `celery` 容器追加 `seccomp=unconfined` 与 `systempaths=unconfined` 两项 `security_opt`
+（**不使用 `--privileged`、不增加 capability**），使镜像内置 `bwrap` 能在非特权容器内创建
+user/mount/pid namespace 并挂载 `/proc`，从而启用严格模式下的插件 worker 隔离。目标机仍需允许非特权
+user namespace（如 Ubuntu 24.04 检查 `kernel.apparmor_restrict_unprivileged_userns`）；修改后 `./xadmin.sh restart` 生效。
+开启后可用容器内 `bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent /bin/true`
+或服务端 `verify_worker_bwrap_linux.py` 复测。
 
 ## 季度镜像核对（维护流程）
 

@@ -527,4 +527,33 @@ if INPLACE_ALIGN=1 "${BASH_BIN}" -c \
   fail "目标版本为空时 INPLACE_ALIGN=1 也不应放行"
 fi
 
+# ---- 28. 插件容器隔离可选开关：默认不追加 override；PLUGIN_ISOLATION=1 才追加，且按启用服务拆分 ----
+default_compose=$("${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; get_docker_compose_cmd_line")
+[[ "${default_compose}" != *"plugin-isolation"* ]] ||
+  fail "PLUGIN_ISOLATION 未启用时不应追加 plugin-isolation override（得到：${default_compose}）"
+if "${BASH_BIN}" "${work}/scripts/config.sh" plugin-isolation yes >/dev/null 2>&1; then
+  fail "config.sh plugin-isolation 应拒绝非法值"
+fi
+"${BASH_BIN}" "${work}/scripts/config.sh" plugin-isolation 1 >/dev/null ||
+  fail "config.sh plugin-isolation 1 失败"
+grep -q '^PLUGIN_ISOLATION=1$' "${work}/cfg/config.txt" || fail "PLUGIN_ISOLATION=1 未写入 config.txt"
+isolation_compose=$("${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; get_docker_compose_cmd_line")
+[[ "${isolation_compose}" == *"-f compose/plugin-isolation.yml"* ]] ||
+  fail "PLUGIN_ISOLATION=1 时未追加 server override（得到：${isolation_compose}）"
+[[ "${isolation_compose}" == *"-f compose/plugin-isolation-celery.yml"* ]] ||
+  fail "PLUGIN_ISOLATION=1 时未追加 celery override（得到：${isolation_compose}）"
+# 模块裁剪（如 CELERY_ENABLED=0）时服务列表不含 celery：不得追加仅含 celery 的 override
+# （否则 compose 出现缺 image 的游离服务）；用桩替换服务列表，避免依赖 bash 4 的 ${var^^}
+trimmed_compose=$("${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; get_docker_compose_services() { echo 'server web'; }; get_docker_compose_cmd_line")
+[[ "${trimmed_compose}" == *"-f compose/plugin-isolation.yml"* ]] ||
+  fail "服务裁剪后仍应保留 server override（得到：${trimmed_compose}）"
+[[ "${trimmed_compose}" != *"plugin-isolation-celery.yml"* ]] ||
+  fail "服务裁剪后不应追加 celery override（得到：${trimmed_compose}）"
+# 删除该行后写入 0（走追加分支，避免 BSD sed 下 set_config 的就地替换差异；Linux 目标机两条路径等价）
+grep -v '^[[:space:]]*PLUGIN_ISOLATION=' "${work}/cfg/config.txt" >"${work}/cfg/config.tmp"
+mv "${work}/cfg/config.tmp" "${work}/cfg/config.txt"
+"${BASH_BIN}" "${work}/scripts/config.sh" plugin-isolation 0 >/dev/null ||
+  fail "config.sh plugin-isolation 0 失败"
+grep -q '^PLUGIN_ISOLATION=0$' "${work}/cfg/config.txt" || fail "PLUGIN_ISOLATION=0 未写回 config.txt"
+
 echo "set -u runtime guard passed"

@@ -343,6 +343,17 @@ function get_docker_compose_cmd_line() {
     cmd+=" -f compose/lb.yml"
   fi
 
+  # 可选插件隔离：仅当用户显式开启 PLUGIN_ISOLATION=1 时追加；按服务是否启用拆分 override，
+  # 避免模块裁剪（CELERY_ENABLED=0 / SERVER_ENABLED=0）时出现只有 security_opt 的游离服务
+  if [[ "$(get_config PLUGIN_ISOLATION "0")" == "1" ]]; then
+    if [[ "${services}" =~ "server" ]]; then
+      cmd+=" -f compose/plugin-isolation.yml"
+    fi
+    if [[ "${services}" =~ "celery" ]]; then
+      cmd+=" -f compose/plugin-isolation-celery.yml"
+    fi
+  fi
+
   echo "${cmd}"
 }
 
