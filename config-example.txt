@@ -133,6 +133,17 @@ DOMAINS=
 #
 MODULE_PRESET=full
 
+# Package profile (hard package pruning preset) read by the server as PACKAGE_PROFILE:
+#   full     - all official packages enabled (default; empty also means full)
+#   standard - disable open_platform, integrations (PACKAGE_DISABLE=open_platform,integrations)
+#   minimal  - disable all optional official packages:
+#              open_platform, integrations, message, dataset, ai, approval
+# The server expands the profile and merges it (union) with any explicit PACKAGE_DISABLE.
+# Change with './xadmin.sh config package-profile [full|standard|minimal]'; takes effect after restart.
+# Rebuild the client image with matching VITE_PACKAGE_DISABLE=<csv> for feature parity.
+#
+PACKAGE_PROFILE=
+
 # Official package pin removal (hard package pruning) read by the server as PACKAGE_DISABLE:
 # listed optional official packages are left out of INSTALLED_APPS (tables and data are kept),
 # their modules are treated as disabled and dependents are cascaded off; invalid lists fail fast.
@@ -145,9 +156,12 @@ MODULE_PRESET=full
 # Optional: container security options for plugin worker bubblewrap (bwrap) isolation.
 # 1 = start server/celery with seccomp=unconfined + systempaths=unconfined so bwrap can
 # create user/mount/pid namespaces and mount /proc inside a non-privileged container.
-# Never uses --privileged; the host must also allow unprivileged user namespaces.
+# 2 = same as 1 plus apparmor=unconfined (needed on Ubuntu 24.04, whose Docker default
+# AppArmor profile rejects bwrap mount propagation; the host must also allow unprivileged
+# user namespaces, e.g. kernel.apparmor_restrict_unprivileged_userns=0).
+# Never uses --privileged and never adds capabilities.
 # Default 0 keeps the default deployment unchanged; takes effect after restart.
-# Change with './xadmin.sh config plugin-isolation [0|1]'
+# Change with './xadmin.sh config plugin-isolation [0|1|2]'
 #
 PLUGIN_ISOLATION=0
 

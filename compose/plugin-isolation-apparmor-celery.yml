@@ -1,0 +1,7 @@
+# 可选：与 compose/plugin-isolation-apparmor.yml 同口径，单独给 celery 服务加 security_opt。
+services:
+  celery:
+    security_opt:
+      - seccomp=unconfined
+      - systempaths=unconfined
+      - apparmor=unconfined

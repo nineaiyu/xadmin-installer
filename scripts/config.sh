@@ -27,8 +27,15 @@ function usage() {
     echo "                   core: excludes plugin_runtime & devtools (runtime plugin host is NOT loaded)"
     echo "                   standard: includes plugin_runtime (runtime plugin host available), excludes devtools"
     echo "                   frontend images default to full; rebuild with VITE_MODULE_PRESET=<preset> to trim"
-    echo "  plugin-isolation [0|1]"
+    echo "  package-profile [full|standard|minimal]"
+    echo "                   Show or set the package profile (PACKAGE_PROFILE, takes effect after restart)"
+    echo "                   full: all official packages enabled (default)"
+    echo "                   standard: disables open_platform, integrations"
+    echo "                   minimal: disables open_platform, integrations, message, dataset, ai, approval"
+    echo "                   frontend images default to full; rebuild with VITE_PACKAGE_DISABLE=<csv> to trim"
+    echo "  plugin-isolation [0|1|2]"
     echo "                   Show or set PLUGIN_ISOLATION (container security_opt for bwrap plugin isolation;"
+    echo "                   1 = seccomp+systempaths; 2 = plus apparmor=unconfined for Ubuntu 24.04;"
     echo "                   default 0, takes effect after restart; never uses --privileged)"
 }
 
@@ -211,14 +218,90 @@ function set_profile() {
     profile_effect_notes
 }
 
+function package_profile_disabled() {
+    # Keep in sync with xadmin-server common/core/package/profiles.py (guard test enforces it).
+    case "${1-}" in
+    full)
+        echo ""
+        ;;
+    standard)
+        echo "open_platform,integrations"
+        ;;
+    minimal)
+        echo "open_platform,integrations,message,dataset,ai,approval"
+        ;;
+    *)
+        return 1
+        ;;
+    esac
+}
+
+function package_profile_notes() {
+    local disabled="${1-}"
+    echo ""
+    echo "Package profile notes:"
+    echo "  - PACKAGE_PROFILE configures backend official-package removal (saved to config.txt as PACKAGE_PROFILE)."
+    echo "  - full: all official packages enabled; standard: disables open_platform, integrations;"
+    echo "    minimal: disables open_platform, integrations, message, dataset, ai, approval."
+    echo "  - PACKAGE_DISABLE=${disabled}"
+    echo "  - VITE_PACKAGE_DISABLE=${disabled}"
+    echo "  - Frontend images default to full (all pages bundled). To get matching trimmed frontend assets, rebuild the client image with:"
+    echo "      docker build -f xadmin-client/Dockerfile --build-arg VERSION=<version> --build-arg VITE_PACKAGE_DISABLE=${disabled} -t nineaiyu/xadmin-client:<version> xadmin-client"
+    echo "      (or in xadmin-client: VITE_PACKAGE_DISABLE=${disabled} pnpm build)"
+    echo "  - Note: demo requires approval and demo-seed requires all optional packages; remove demo from XADMIN_APPS before using standard/minimal."
+}
+
+function set_package_profile() {
+    local value="${1-}"
+    local current
+    local disabled
+    if [[ -f "${CONFIG_FILE}" ]]; then
+        current=$(get_config PACKAGE_PROFILE)
+    else
+        current=""
+    fi
+    if [[ -z "${current}" ]]; then
+        current="full"
+    fi
+    if [[ -z "${value}" ]]; then
+        if ! disabled=$(package_profile_disabled "${current}"); then
+            log_warn "Unknown PACKAGE_PROFILE in ${CONFIG_FILE}: ${current} (allowed: full, standard, minimal)"
+            disabled=""
+        fi
+        echo "PACKAGE_PROFILE=${current}"
+        echo "Options: full, standard, minimal"
+        echo "Usage: ./xadmin.sh config package-profile [full|standard|minimal]"
+        package_profile_notes "${disabled}"
+        return
+    fi
+    if ! package_profile_disabled "${value}" >/dev/null; then
+        log_error "Invalid PACKAGE_PROFILE: ${value} (allowed: full, standard, minimal)"
+        exit 1
+    fi
+    if [[ ! -f "${CONFIG_FILE}" ]]; then
+        log_error "Configuration file not found: ${CONFIG_FILE}"
+        exit 1
+    fi
+    backup_config
+    set_config PACKAGE_PROFILE "${value}"
+    disabled=$(package_profile_disabled "${value}")
+    echo "PACKAGE_PROFILE=${value} (saved to ${CONFIG_FILE})"
+    echo "Restart services to apply: ./xadmin.sh restart"
+    package_profile_notes "${disabled}"
+}
+
 function plugin_isolation_notes() {
     echo ""
     echo "Plugin isolation notes:"
     echo "  - PLUGIN_ISOLATION=1 adds only seccomp=unconfined and systempaths=unconfined to the server/celery containers"
     echo "    (no --privileged, no extra capabilities), so the bundled bubblewrap (bwrap) can create namespaces and"
-    echo "    mount /proc for plugin worker isolation."
-    echo "  - The host must allow unprivileged user namespaces for containers (check kernel.apparmor_restrict_unprivileged_userns"
-    echo "    / kernel.unprivileged_userns_clone on the target machine)."
+    echo "    mount /proc for plugin worker isolation (hosts without an AppArmor userns/mount restriction, e.g. OrbStack)."
+    echo "  - PLUGIN_ISOLATION=2 adds apparmor=unconfined on top of 1 for Ubuntu 24.04 hosts, where the Docker"
+    echo "    default AppArmor profile rejects bwrap mount propagation (Failed to make / slave) even when the host"
+    echo "    allows unprivileged user namespaces. Still no --privileged and no extra capabilities."
+    echo "  - The host must allow unprivileged user namespaces for containers: on Ubuntu 24.04 check"
+    echo "    kernel.apparmor_restrict_unprivileged_userns=0 (or install an equivalent AppArmor bwrap profile);"
+    echo "    kernel.unprivileged_userns_clone must be 1. Re-test bwrap after changing it."
     echo "  - Default is 0 (unchanged default deployment); restart services to apply: ./xadmin.sh restart"
 }
 
@@ -235,15 +318,15 @@ function set_plugin_isolation() {
     fi
     if [[ -z "${value}" ]]; then
         echo "PLUGIN_ISOLATION=${current}"
-        echo "Options: 0, 1"
-        echo "Usage: ./xadmin.sh config plugin-isolation [0|1]"
+        echo "Options: 0, 1, 2"
+        echo "Usage: ./xadmin.sh config plugin-isolation [0|1|2]"
         plugin_isolation_notes
         return
     fi
     case "${value}" in
-    0 | 1) ;;
+    0 | 1 | 2) ;;
     *)
-        log_error "Invalid PLUGIN_ISOLATION: ${value} (allowed: 0, 1)"
+        log_error "Invalid PLUGIN_ISOLATION: ${value} (allowed: 0, 1, 2)"
         exit 1
         ;;
     esac
@@ -282,6 +365,9 @@ function main() {
         ;;
     profile)
         set_profile "${preset}"
+        ;;
+    package-profile)
+        set_package_profile "${preset}"
         ;;
     plugin-isolation)
         set_plugin_isolation "${preset}"

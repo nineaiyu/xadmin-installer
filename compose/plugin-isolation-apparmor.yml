@@ -1,0 +1,12 @@
+# 可选：Ubuntu 24.04 宿主机上的插件 worker bwrap 隔离（PLUGIN_ISOLATION=2 时由 utils.sh 追加）。
+# 在 PLUGIN_ISOLATION=1 的两项基础上追加 apparmor=unconfined：Ubuntu 24.04 的 Docker 默认
+# AppArmor 配置会拒绝 bwrap 的挂载传播（Failed to make / slave），即使宿主机已允许非特权
+# user namespace；仍不使用 --privileged、不增加 capability。默认部署不加载本文件。
+# 前提：宿主机允许非特权 user namespace（Ubuntu 24.04 需关闭
+# kernel.apparmor_restrict_unprivileged_userns 或等价 AppArmor 配置）。
+services:
+  server:
+    security_opt:
+      - seccomp=unconfined
+      - systempaths=unconfined
+      - apparmor=unconfined

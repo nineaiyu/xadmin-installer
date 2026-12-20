@@ -343,14 +343,21 @@ function get_docker_compose_cmd_line() {
     cmd+=" -f compose/lb.yml"
   fi
 
-  # 可选插件隔离：仅当用户显式开启 PLUGIN_ISOLATION=1 时追加；按服务是否启用拆分 override，
-  # 避免模块裁剪（CELERY_ENABLED=0 / SERVER_ENABLED=0）时出现只有 security_opt 的游离服务
-  if [[ "$(get_config PLUGIN_ISOLATION "0")" == "1" ]]; then
+  # 可选插件隔离：仅当用户显式开启 PLUGIN_ISOLATION=1/2 时追加；按服务是否启用拆分 override，
+  # 避免模块裁剪（CELERY_ENABLED=0 / SERVER_ENABLED=0）时出现只有 security_opt 的游离服务。
+  # 1 = seccomp + systempaths（无 AppArmor 的宿主，如 OrbStack）；2 = 再追加 apparmor=unconfined
+  # （Ubuntu 24.04 Docker 默认 AppArmor 会拒绝 bwrap 挂载传播；仍不使用 --privileged / cap_add）。
+  plugin_isolation="$(get_config PLUGIN_ISOLATION "0")"
+  if [[ "${plugin_isolation}" == "1" || "${plugin_isolation}" == "2" ]]; then
+    isolation_suffix=""
+    if [[ "${plugin_isolation}" == "2" ]]; then
+      isolation_suffix="-apparmor"
+    fi
     if [[ "${services}" =~ "server" ]]; then
-      cmd+=" -f compose/plugin-isolation.yml"
+      cmd+=" -f compose/plugin-isolation${isolation_suffix}.yml"
     fi
     if [[ "${services}" =~ "celery" ]]; then
-      cmd+=" -f compose/plugin-isolation-celery.yml"
+      cmd+=" -f compose/plugin-isolation${isolation_suffix}-celery.yml"
     fi
   fi
 
