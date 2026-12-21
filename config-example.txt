@@ -160,6 +160,9 @@ PACKAGE_PROFILE=
 # AppArmor profile rejects bwrap mount propagation; the host must also allow unprivileged
 # user namespaces, e.g. kernel.apparmor_restrict_unprivileged_userns=0).
 # Never uses --privileged and never adds capabilities.
+# Install/upgrade/config plugin-isolation only read the host userns sysctls and warn
+# on restrictions (they never change host sysctl); strict mode stays fail-closed and
+# XADMIN_PLUGIN_WORKER_WRAPPER can still provide an external isolation wrapper.
 # Default 0 keeps the default deployment unchanged; takes effect after restart.
 # Change with './xadmin.sh config plugin-isolation [0|1|2]'
 #

@@ -556,4 +556,74 @@ mv "${work}/cfg/config.tmp" "${work}/cfg/config.txt"
   fail "config.sh plugin-isolation 0 失败"
 grep -q '^PLUGIN_ISOLATION=0$' "${work}/cfg/config.txt" || fail "PLUGIN_ISOLATION=0 未写回 config.txt"
 
+# ---- 29. 插件隔离宿主机 userns 限制提示：只读告警到 stderr，非 Linux / 文件缺失静默 ----
+mkdir -p "${tmp}/proc-restricted/kernel" "${tmp}/proc-apparmor-only/kernel" \
+  "${tmp}/proc-open/kernel" "${tmp}/proc-empty/kernel"
+echo 1 >"${tmp}/proc-restricted/kernel/apparmor_restrict_unprivileged_userns"
+echo 0 >"${tmp}/proc-restricted/kernel/unprivileged_userns_clone"
+echo 1 >"${tmp}/proc-apparmor-only/kernel/apparmor_restrict_unprivileged_userns"
+echo 0 >"${tmp}/proc-open/kernel/apparmor_restrict_unprivileged_userns"
+echo 1 >"${tmp}/proc-open/kernel/unprivileged_userns_clone"
+mkdir -p "${tmp}/bin-uname-linux" "${tmp}/bin-uname-darwin"
+cat >"${tmp}/bin-uname-linux/uname" <<'EOS'
+#!/bin/sh
+case "${1-}" in
+  -s) echo Linux ;;
+  -m) echo x86_64 ;;
+  *) echo Linux ;;
+esac
+EOS
+cat >"${tmp}/bin-uname-darwin/uname" <<'EOS'
+#!/bin/sh
+case "${1-}" in
+  -s) echo Darwin ;;
+  -m) echo arm64 ;;
+  *) echo Darwin ;;
+esac
+EOS
+chmod +x "${tmp}/bin-uname-linux/uname" "${tmp}/bin-uname-darwin/uname"
+
+host_warn() {
+  local name="$1" uname_bin="$2" proc_dir="$3"
+  PATH="${uname_bin}:${PATH}" XADMIN_PROC_SYS_DIR="${proc_dir}" "${BASH_BIN}" -c \
+    "set -u; source '${work}/scripts/utils.sh'; warn_plugin_isolation_host_restrictions" \
+    >"${tmp}/out29-${name}.stdout" 2>"${tmp}/out29-${name}.stderr" ||
+    fail "warn_plugin_isolation_host_restrictions ${name} 中止"
+  [[ ! -s "${tmp}/out29-${name}.stdout" ]] || fail "${name} 告警污染了 stdout"
+}
+
+host_warn restricted "${tmp}/bin-uname-linux" "${tmp}/proc-restricted"
+grep -q "kernel.apparmor_restrict_unprivileged_userns=1" "${tmp}/out29-restricted.stderr" ||
+  fail "受限宿主未提示 apparmor_restrict_unprivileged_userns=1"
+grep -q "kernel.unprivileged_userns_clone=0" "${tmp}/out29-restricted.stderr" ||
+  fail "受限宿主未提示 unprivileged_userns_clone=0"
+grep -q "XADMIN_PLUGIN_WORKER_WRAPPER" "${tmp}/out29-restricted.stderr" ||
+  fail "宿主限制提示缺少外部 wrapper 方案说明"
+
+host_warn apparmor-only "${tmp}/bin-uname-linux" "${tmp}/proc-apparmor-only"
+grep -q "kernel.apparmor_restrict_unprivileged_userns=1" "${tmp}/out29-apparmor-only.stderr" ||
+  fail "仅 apparmor_restrict_unprivileged_userns=1 时未提示"
+[[ -s "${tmp}/out29-apparmor-only.stderr" ]] || fail "apparmor-only 提示为空"
+
+host_warn open "${tmp}/bin-uname-linux" "${tmp}/proc-open"
+[[ ! -s "${tmp}/out29-open.stderr" ]] || fail "未受限宿主不应输出告警"
+host_warn missing "${tmp}/bin-uname-linux" "${tmp}/proc-empty"
+[[ ! -s "${tmp}/out29-missing.stderr" ]] || fail "sysctl 文件缺失时应静默"
+host_warn non-linux "${tmp}/bin-uname-darwin" "${tmp}/proc-restricted"
+[[ ! -s "${tmp}/out29-non-linux.stderr" ]] || fail "非 Linux 宿主不应输出 userns 告警"
+
+# config plugin-isolation 复用同一只读告警，且机器可读 stdout 不受污染
+config_out=$(PATH="${tmp}/bin-uname-linux:${PATH}" XADMIN_PROC_SYS_DIR="${tmp}/proc-restricted" \
+  "${BASH_BIN}" "${work}/scripts/config.sh" plugin-isolation 2>"${tmp}/out29-config.stderr") ||
+  fail "config.sh plugin-isolation 在受限宿主告警路径中止"
+grep -q '^PLUGIN_ISOLATION=0$' <<<"${config_out}" || fail "config plugin-isolation stdout 被污染（得到 '${config_out}'）"
+grep -q "kernel.apparmor_restrict_unprivileged_userns=1" "${tmp}/out29-config.stderr" ||
+  fail "config plugin-isolation 未输出宿主限制告警"
+
+# 安装 / 升级 / 配置入口均已接线
+for script in 4_install_xadmin.sh 7_upgrade.sh config.sh; do
+  grep -q "warn_plugin_isolation_host_restrictions" "${work}/scripts/${script}" ||
+    fail "${script} 未调用 warn_plugin_isolation_host_restrictions"
+done
+
 echo "set -u runtime guard passed"

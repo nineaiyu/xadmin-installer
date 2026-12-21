@@ -57,6 +57,7 @@ function post_install() {
 
 function main() {
   echo_logo
+  warn_plugin_isolation_host_restrictions || true
   pre_install
   prepare_config
   set_current_version

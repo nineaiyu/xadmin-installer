@@ -364,6 +364,56 @@ function get_docker_compose_cmd_line() {
   echo "${cmd}"
 }
 
+function plugin_isolation_host_restriction_reasons() {
+  # 只读探测宿主机是否限制非特权 user namespace（Linux only）。
+  # 输出命中的 sysctl 原因（每行一条）；非 Linux / 文件缺失 / 未受限时静默返回 0。
+  # XADMIN_PROC_SYS_DIR 仅作为测试桩目录接缝，生产默认 /proc/sys。
+  local kernel_name
+  kernel_name=$(uname -s 2>/dev/null || true)
+  if [[ "${kernel_name}" != "Linux" ]]; then
+    return 0
+  fi
+  local proc_sys_dir="${XADMIN_PROC_SYS_DIR:-/proc/sys}"
+  local path value
+  path="${proc_sys_dir}/kernel/apparmor_restrict_unprivileged_userns"
+  if [[ -r "${path}" ]]; then
+    value=$(cat "${path}" 2>/dev/null || true)
+    value="${value//[[:space:]]/}"
+    if [[ "${value}" == "1" ]]; then
+      echo "kernel.apparmor_restrict_unprivileged_userns=1"
+    fi
+  fi
+  path="${proc_sys_dir}/kernel/unprivileged_userns_clone"
+  if [[ -r "${path}" ]]; then
+    value=$(cat "${path}" 2>/dev/null || true)
+    value="${value//[[:space:]]/}"
+    if [[ "${value}" == "0" ]]; then
+      echo "kernel.unprivileged_userns_clone=0"
+    fi
+  fi
+}
+
+function warn_plugin_isolation_host_restrictions() {
+  # 安装 / 升级 / config plugin-isolation 的可用性提示：仅告警到 stderr，
+  # 不修改宿主机 sysctl、不改变默认 fail-closed 行为、不污染 stdout 机器可读输出。
+  local reasons
+  reasons=$(plugin_isolation_host_restriction_reasons 2>/dev/null || true)
+  if [[ -z "${reasons}" ]]; then
+    return 0
+  fi
+  {
+    echo "[WARN] 检测到宿主机限制非特权 user namespace："
+    while IFS= read -r reason; do
+      [[ -n "${reason}" ]] || continue
+      echo "  - ${reason}"
+    done <<<"${reasons}"
+    echo "  影响：bwrap 插件 worker 隔离（PLUGIN_ISOLATION=1/2）可能探测失败，严格模式按预期 fail-closed 拒绝第三方 subprocess 插件。"
+    echo "  处理：由管理员按需放开宿主机 userns（如 Ubuntu 24.04 设置 kernel.apparmor_restrict_unprivileged_userns=0 或等价 AppArmor bwrap profile，并确保 kernel.unprivileged_userns_clone=1），"
+    echo "        或通过 XADMIN_PLUGIN_WORKER_WRAPPER 提供外部隔离 wrapper；安装器不会修改宿主机 sysctl，修改后重启服务并复测 bwrap。"
+  } >&2
+  return 0
+}
+
 function prepare_check_required_pkg() {
   # 局部变量必须显式初始化：脚本以 set -u 运行，依赖齐全时 flag 不会被赋值，
   # 直接引用 $flag 会以 "unbound variable" 中止整个安装流程

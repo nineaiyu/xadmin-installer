@@ -48,6 +48,7 @@ function verify_upgrade_version() {
 }
 
 function preflight_check() {
+  warn_plugin_isolation_host_restrictions || true
   echo_yellow "\nPreflight checks"
   # 1) 磁盘空间：镜像加载 + 数据库体积余量（低于 5 GiB 中止）
   local volume_dir

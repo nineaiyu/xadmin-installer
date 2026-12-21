@@ -91,6 +91,9 @@ bwrap 的挂载传播（`Failed to make / slave`），即使宿主机已允许�
 `--privileged`、不增加 capability。目标机仍需允许非特权 user namespace（Ubuntu 24.04 需
 `kernel.apparmor_restrict_unprivileged_userns=0` 或等价 AppArmor bwrap profile，且
 `kernel.unprivileged_userns_clone=1`）；修改后 `./xadmin.sh restart` 生效。
+安装、升级与 `config plugin-isolation` 时安装器会只读核查宿主上述 sysctl 并打印中文告警（不修改宿主机
+配置）；未放开时 bwrap 探测失败、严格模式 fail-closed 拒绝第三方 subprocess 属预期，仍可外部提供
+`XADMIN_PLUGIN_WORKER_WRAPPER`。
 开启后可用容器内 `bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent /bin/true`
 或服务端 `verify_worker_bwrap_linux.py` 复测。
 

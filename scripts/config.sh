@@ -306,6 +306,7 @@ function plugin_isolation_notes() {
 }
 
 function set_plugin_isolation() {
+    warn_plugin_isolation_host_restrictions
     local value="${1-}"
     local current
     if [[ -f "${CONFIG_FILE}" ]]; then
