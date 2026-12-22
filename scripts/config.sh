@@ -31,7 +31,7 @@ function usage() {
     echo "                   Show or set the package profile (PACKAGE_PROFILE, takes effect after restart)"
     echo "                   full: all official packages enabled (default)"
     echo "                   standard: disables open_platform, integrations"
-    echo "                   minimal: disables open_platform, integrations, message, dataset, ai, approval"
+    echo "                   minimal: disables open_platform, integrations, message, dataset, ai, approval, plugin_market, ldap, ops_monitor, datamask"
     echo "                   frontend images default to full; rebuild with VITE_PACKAGE_DISABLE=<csv> to trim"
     echo "  plugin-isolation [0|1|2]"
     echo "                   Show or set PLUGIN_ISOLATION (container security_opt for bwrap plugin isolation;"
@@ -228,7 +228,7 @@ function package_profile_disabled() {
         echo "open_platform,integrations"
         ;;
     minimal)
-        echo "open_platform,integrations,message,dataset,ai,approval"
+        echo "open_platform,integrations,message,dataset,ai,approval,plugin_market,ldap,ops_monitor,datamask"
         ;;
     *)
         return 1
@@ -242,7 +242,7 @@ function package_profile_notes() {
     echo "Package profile notes:"
     echo "  - PACKAGE_PROFILE configures backend official-package removal (saved to config.txt as PACKAGE_PROFILE)."
     echo "  - full: all official packages enabled; standard: disables open_platform, integrations;"
-    echo "    minimal: disables open_platform, integrations, message, dataset, ai, approval."
+    echo "    minimal: disables open_platform, integrations, message, dataset, ai, approval, plugin_market, ldap, ops_monitor, datamask."
     echo "  - PACKAGE_DISABLE=${disabled}"
     echo "  - VITE_PACKAGE_DISABLE=${disabled}"
     echo "  - Frontend images default to full (all pages bundled). To get matching trimmed frontend assets, rebuild the client image with:"

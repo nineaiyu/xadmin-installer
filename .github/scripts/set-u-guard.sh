@@ -145,14 +145,6 @@ else
     fail "ALLOWED_HOSTS 不是 JSON 数组形态：'${allowed_hosts}'"
 fi
 
-# ---- 8. 库不可达时全新库判定必须保守返回非零（否则会跳过升级前体检）----
-mkdir -p "${tmp}/bin-nodocker"
-printf '#!/bin/sh\nexit 1\n' >"${tmp}/bin-nodocker/docker"
-chmod +x "${tmp}/bin-nodocker/docker"
-if PATH="${tmp}/bin-nodocker:${PATH}" "${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; is_fresh_database" > /dev/null 2>&1; then
-  fail "库不可达时 is_fresh_database 不应判定为全新库"
-fi
-
 # ---- 9. 数据目录属主修正不得中止（镜像未就绪时回落 1001，无权限时仅告警）----
 PATH="${tmp}/bin-nodocker:${PATH}" "${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; ensure_data_dir_owner" >"${tmp}/out9" 2>&1 || {
   cat "${tmp}/out9"
@@ -172,43 +164,34 @@ baseline_case 4.2.4 && fail "当前版本 4.2.4 应被升级基线门禁阻断" 
 baseline_case v4.2.5 || fail "当前版本 v4.2.5（带 v 前缀）应通过基线门禁"
 baseline_case 5.0.1 || fail "当前版本 5.0.1 应通过基线门禁"
 
+# 6.0.0 大版本门禁（ADR-113）：5.x/4.x 存量库不兼容旧表名 / 旧数据，目标 >= 6.0.0 时阻断原地升级
+gate_case() {
+  local current="$1" expected="$2" target_arg="$3" rc=0
+  sed_inplace "s/^CURRENT_VERSION=.*/CURRENT_VERSION=${current}/" "${work}/cfg/config.txt"
+  "${BASH_BIN}" -c "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; to_version='${target_arg}'; verify_upgrade_version" > /dev/null 2>&1 || rc=$?
+  if [[ "${expected}" == "block" && "${rc}" == "0" ]]; then
+    fail "当前版本 ${current} 升级到 ${target_arg} 应被 6.0 大版本门禁阻断"
+  fi
+  if [[ "${expected}" == "allow" && "${rc}" != "0" ]]; then
+    fail "当前版本 ${current} 升级到 ${target_arg} 不应被 6.0 大版本门禁阻断（rc=${rc}）"
+  fi
+}
+gate_case 5.1.1 block 6.0.0
+gate_case 5.1.1 block v6.0.0
+gate_case 6.0.0 allow 6.0.0
+gate_case 6.0.1 allow 6.0.1
+gate_case 5.1.1 allow 5.2.0
+gate_case 5.1.1 allow dev
+gate_case 5.1.1 allow ''
+gate_case dev allow 6.0.0
+sed_inplace "s/^CURRENT_VERSION=.*/CURRENT_VERSION=5.0.1/" "${work}/cfg/config.txt"
+
 # ---- 12. 备份开关未设置时不得中止（SKIP_BACKUP_DB 必须带 :- 默认值）----
 # 走真实备份脚本（docker 桩见第 5 项），对应 upgrade 的「3. Backup database」步骤
 if ! PATH="${tmp}:${PATH}" "${BASH_BIN}" -c "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; backup_db" >"${tmp}/out12" 2>&1; then
   cat "${tmp}/out12"
   fail "backup_db 在 SKIP_BACKUP_DB 未设置时中止（可选开关缺 :- 默认值？）"
 fi
-
-# ---- 13. 原地对齐探询按标记行判读（退出码 1 同时是「已一致」与「命令不存在」）----
-# 目标镜像没有 legacy_align 时 manage.py 以 1 退出；若只看退出码会被误判为「无需对齐」。
-probe_case() {
-  local name="$1" expect="$2" code="$3"
-  local bin="${tmp}/bin-probe-${name}"
-  mkdir -p "${bin}"
-  cat >"${bin}/docker" <<EOF
-#!/bin/sh
-printf '%s\n' '${4}'
-exit ${code}
-EOF
-  chmod +x "${bin}/docker"
-  if PATH="${bin}:${PATH}" "${BASH_BIN}" -c "set -u; source '${work}/scripts/utils.sh'; inplace_align_if_needed" < /dev/null >"${tmp}/out13-${name}" 2>&1; then
-    local rc=0
-  else
-    local rc=$?
-  fi
-  grep -q "${expect}" "${tmp}/out13-${name}" || {
-    cat "${tmp}/out13-${name}"
-    fail "inplace probe '${name}' 未输出预期结论（期望命中 '${expect}'）"
-  }
-  echo "${rc}" >"${tmp}/rc13-${name}"
-}
-
-probe_case already-consistent "structure already matches" 1 "inplace-none"
-probe_case command-missing "probe unavailable" 1 "Unknown command: 'legacy_align'"
-probe_case blocked "blocked by unmapped structure" 2 "inplace-blocked"
-[[ "$(cat "${tmp}/rc13-blocked")" != "0" ]] || fail "inplace-blocked 必须中止升级（不应返回 0）"
-probe_case needed-declined "In-place alignment declined" 0 "inplace-needed（改名 1 张，补列 0 列）"
-[[ "$(cat "${tmp}/rc13-needed-declined")" != "0" ]] || fail "拒绝原地对齐时必须中止升级（不应返回 0）"
 
 # ---- 14. 升级回滚指引必须带入本次 DB / 配置备份路径 ----
 out=$("${BASH_BIN}" -c "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; db_backup_file='${tmp}/db.dump'; backup_config_file='${tmp}/config.conf'; print_rollback_guide")
@@ -514,17 +497,17 @@ PATH="${tmp}/bin-health:${PATH}" "${BASH_BIN}" -c \
   "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; get_config() { printf '0'; }; wait_app_health_api 1 0" ||
   fail "CELERY_ENABLED=0 时 wait_app_health_api 不应要求 celery_status"
 
-# ---- 27. 无人值守主确认：INPLACE_ALIGN=1 跳过主确认；默认仍为 n（非交互退出 3）----
-INPLACE_ALIGN=1 "${BASH_BIN}" -c \
+# ---- 27. 无人值守主确认：UPGRADE_UNATTENDED=1 跳过主确认；默认仍为 n（非交互退出 3）----
+UPGRADE_UNATTENDED=1 "${BASH_BIN}" -c \
   "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; read_from_input() { return 1; }; confirm_upgrade '6.0.0'" ||
-  fail "INPLACE_ALIGN=1 时 confirm_upgrade 应跳过主确认（无人值守 /dev/null 升级）"
-if INPLACE_ALIGN=0 "${BASH_BIN}" -c \
+  fail "UPGRADE_UNATTENDED=1 时 confirm_upgrade 应跳过主确认（无人值守 /dev/null 升级）"
+if UPGRADE_UNATTENDED=0 "${BASH_BIN}" -c \
   "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; read_from_input() { export \"\$1\"=\"\$4\"; }; confirm_upgrade '6.0.0'" >/dev/null 2>&1; then
   fail "默认主确认值应为 n（非交互必须拒绝升级）"
 fi
-if INPLACE_ALIGN=1 "${BASH_BIN}" -c \
+if UPGRADE_UNATTENDED=1 "${BASH_BIN}" -c \
   "set -u; set -- ''; source '${work}/scripts/7_upgrade.sh'; confirm_upgrade ''" >/dev/null 2>&1; then
-  fail "目标版本为空时 INPLACE_ALIGN=1 也不应放行"
+  fail "目标版本为空时 UPGRADE_UNATTENDED=1 也不应放行"
 fi
 
 # ---- 28. 插件容器隔离可选开关：默认不追加 override；PLUGIN_ISOLATION=1 才追加，且按启用服务拆分 ----

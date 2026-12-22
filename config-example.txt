@@ -137,7 +137,7 @@ MODULE_PRESET=full
 #   full     - all official packages enabled (default; empty also means full)
 #   standard - disable open_platform, integrations (PACKAGE_DISABLE=open_platform,integrations)
 #   minimal  - disable all optional official packages:
-#              open_platform, integrations, message, dataset, ai, approval
+#              open_platform, integrations, message, dataset, ai, approval, plugin_market, ldap, ops_monitor, datamask
 # The server expands the profile and merges it (union) with any explicit PACKAGE_DISABLE.
 # Change with './xadmin.sh config package-profile [full|standard|minimal]'; takes effect after restart.
 # Rebuild the client image with matching VITE_PACKAGE_DISABLE=<csv> for feature parity.

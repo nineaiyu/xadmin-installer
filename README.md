@@ -42,21 +42,17 @@ $ ./xadmin.sh install
 | `./xadmin.sh raw <compose 参数>` | 透传原始 docker compose 参数 |
 | `./xadmin.sh version` | 打印当前版本 |
 
-升级脚本在迁移前先做**数据库体检**：判定为 `legacy-inplace-capable`（按域分表之前的旧库但结构可自动对齐）
-时会打印完整预演并询问是否执行**原地对齐**——表改名 / 补列 / 补表 / 内容类型与存量引用重指 / 账本重写，
-数据、主键、附件与自有 app 的表都保留，不需要清库重建。跳过用 `SKIP_INPLACE_ALIGN=1`（旧行为，
-对按域分表之前的库会失败）；无人值守升级（CI / 演练）用 `INPLACE_ALIGN=1 ./xadmin.sh upgrade vX.Y.Z < /dev/null`
-（显式开关同时跳过主确认，交互态主确认默认仍为 `n`）；二开 app 的旧引用改写见
-`python manage.py legacy_rewrite_app_refs --app-path <你的 app> --tag <旧版本 tag>`。
-原地对齐由目标镜像的 `legacy_align` 执行：**5.0.1 及更早镜像没有该命令**，探询会判为「无法判定」
-并降级为标准路径（切分前旧库会失败），请升级到 5.0.2+（或按文档清库重建 + 回灌）。
+升级脚本在迁移前通过版本门禁：
+- **6.0.0 大版本（ADR-113）**：`ldap` / `ops_monitor` / `datamask` 模型与表已迁入官方源码插件包
+  （表名为 `ldap_ldapuserbinding` / `ops_monitor_monitor*` / `datamask_datamaskrule`），不兼容
+  旧表名 / 旧数据；目标版本 ≥ `6.0.0` 且当前版本 < `6.0.0` 时 `verify_upgrade_version` **直接阻断**，
+  请按 [upgrade-stock](../xadmin-server/docs/ops/upgrade-stock.md) §三 + §五「备份 → 清库重建 →
+  数据回灌」处理（全新安装 `./xadmin.sh install` 不受影响）。
+- 无人值守升级（CI / 演练）可用 `UPGRADE_UNATTENDED=1 ./xadmin.sh upgrade vX.Y.Z < /dev/null`
+  跳过主确认（交互态主确认默认仍为 `n`）。
 
 升级末尾脚本会自动启动服务并等待容器 healthy，健康通过后才询问是否清理旧镜像（**默认保留**，
 离线回滚依赖旧镜像）；健康校验失败时保留旧镜像并打印带本次备份路径的回滚指引。
-
-> 复跑 4.2.5 → 5.x 的目标机升级还需要旧版基础镜像（`postgres:16.8` / `redis:7.4.3`）与
-> `xadmin-web:4.2.5` 已同步到镜像仓；基础镜像清单见 `utils/base-images.yml`，
-> web 镜像用 `gh workflow run sync-image-mirror.yml -f version=4.2.5` 补同步。
 
 ### 离线包与模块预设
 
@@ -77,8 +73,9 @@ $ ./xadmin.sh install
 模块（`standard` 预设含）；前端镜像默认 `full`，裁剪需 `VITE_MODULE_PRESET=<preset>` 重建客户端镜像。
 
 `./xadmin.sh config package-profile [full|standard|minimal]` 读写 `config.txt` 的 `PACKAGE_PROFILE`（默认空 = `full`）：
-`full` 全部官方包启用；`standard` 摘除 `open_platform`、`integrations`；`minimal` 摘除全部 6 个可摘官方包
-（`open_platform`、`integrations`、`message`、`dataset`、`ai`、`approval`）。服务端启动时展开为 `PACKAGE_DISABLE`
+`full` 全部官方包启用；`standard` 摘除 `open_platform`、`integrations`；`minimal` 摘除全部 10 个可摘官方包
+（`open_platform`、`integrations`、`message`、`dataset`、`ai`、`approval`、`plugin_market`、`ldap`、
+`ops_monitor`、`datamask`）。服务端启动时展开为 `PACKAGE_DISABLE`
 并与显式 `PACKAGE_DISABLE` 取并集；命令输出会给出对应 `VITE_PACKAGE_DISABLE=<csv>` 与客户端镜像重建命令。
 注意 `demo` 依赖 `approval`、`demo-seed` 依赖全部可摘包，使用 `standard` / `minimal` 前需确保 `XADMIN_APPS` 不含 `demo`。
 

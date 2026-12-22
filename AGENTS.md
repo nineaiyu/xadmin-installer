@@ -13,7 +13,7 @@
 - `quick_start.sh`：下载 release tarball 并校验同 Release 的 `.md5`；`scripts/0_prepare.sh` ~
   `8_uninstall.sh` 为分步流程（load images → install → backup → restore → upgrade）。
 - `scripts/utils.sh`：配置读写、容器健康、`perform_db_migrations`、`init_default_data`、
-  `preflight_migration_check`、`ensure_pg_data_version`、`inplace_align_if_needed`、`pull_image` 等公共函数。
+  `ensure_pg_data_version`、`pull_image` 等公共函数。
 - `compose/`：server / celery / web / init-db / postgres / mariadb / redis / lb / network；`lb.yml`
   是 HTTPS 443 TLS 终止，`config_init/nginx/lb_http_server.conf` 是上游模板（`web:51980`）。
 - `scripts/check_images.sh --check-mapping`（发版门禁）与 `utils/base-images.yml` 核对第三方镜像映射；
@@ -40,15 +40,16 @@
    拉后 retag 回本地短名。
 4. **升级链路不可跳步**：`verify_upgrade_version`（当前版本 ≥ 4.2.5，非 x.y.z 如 dev 有意放行）→
    preflight（磁盘 / 容器健康 / 备份目录）→ 配置迁移 → load images → 备份 DB + 配置 → 停服 →
-   `upgrade_ledger --apply` → migrate → post_upgrade → Docker 工具升级 → **启动并健康校验** →
-   清镜像 → 版本落账。启动校验失败必须保留旧镜像并打印回滚指引（自动带本次 DB / 配置备份路径）；
-   改这段保持幂等与「失败可回滚」。附带 `ensure_pg_data_version`（`OLD_PG_IMAGE` /
-   `SKIP_PG_DATA_MIGRATION=1`）与 `inplace_align_if_needed`（不能只看退出码；`SKIP_INPLACE_ALIGN=1` /
-   `INPLACE_ALIGN=1`），细节与存量库矩阵在 [upgrade-stock](../xadmin-server/docs/ops/upgrade-stock.md)。
+   migrate → post_upgrade → Docker 工具升级 → **启动并健康校验** → 清镜像 → 版本落账。
+   启动校验失败必须保留旧镜像并打印回滚指引（自动带本次 DB / 配置备份路径）；
+   改这段保持幂等与「失败可回滚」。附带 `ensure_pg_data_version`（`OLD_PG_IMAGE` / `SKIP_PG_DATA_MIGRATION=1`）
+   与 6.0.0 大版本门禁（目标 ≥ 6.0.0 且当前 < 6.0.0 时 `verify_upgrade_version` 阻断，ADR-113 旧库不兼容）；
+   无人值守升级用 `UPGRADE_UNATTENDED=1` 跳过主确认（交互态默认仍为 `n`）；
+   矩阵见 [upgrade-stock](../xadmin-server/docs/ops/upgrade-stock.md)。
 5. **5.0 运行期约束**：`DEBUG=false` 缺 `SECRET_KEY` / `ALLOWED_HOSTS` / `CAPTCHA_TICKET_SECRET`
    即拒绝启动，安装与升级路径都由 `prepare_config` 补齐（旧配置同样要补）；镜像 `USER 1001`，
-   `${VOLUME_DIR}/server/data` 属主须匹配（`ensure_data_dir_owner`）；健康检查脚本在镜像 `ops/`；
-   全新库经 `is_fresh_database` 判空跳过升级前体检。`WITH_DEMO_DATA=1` 追加 `--with-demo`
+   `${VOLUME_DIR}/server/data` 属主须匹配（`ensure_data_dir_owner`）；健康检查脚本在镜像 `ops/`。
+   `WITH_DEMO_DATA=1` 追加 `--with-demo`
    （演示账号 admin/admin123，**不是**超管 xadmin），生产默认关闭。备份分别落
    `${VOLUME_DIR}/db_backup` 与 `config_backup`。
 6. **文档命令要能原样跑**：只读入口 `./xadmin.sh version` 可冒烟；该仓在 Darwin / MINGW 上直接

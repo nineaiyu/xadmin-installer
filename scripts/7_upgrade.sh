@@ -22,8 +22,8 @@ backup_config_file=""
 
 function verify_upgrade_version() {
   # 版本门槛：低于 4.2.5 的库不在原地升级范围内，需「备份 + 清库重建 + 数据回灌」。
-  # 版本号达标不等于结构达标——库结构是否等价由前置体检判定（legacy-chain-pre-split 表示库仍停留在
-  # 按域分表之前，同样要走重建 + 回灌），见 xadmin-server docs/ops/upgrade-stock.md
+  # 6.0.0 起旧库（4.x / 5.x）与当前迁移链不兼容，由下方大版本门禁阻断；
+  # 口径见 xadmin-server docs/ops/upgrade-stock.md
   required_version="4.2.5"
   current_version=$(get_config CURRENT_VERSION)
   # 两侧都归一化 v 前缀：CURRENT_VERSION 由 set_current_version 写入（不带 v），
@@ -43,6 +43,19 @@ function verify_upgrade_version() {
   if [ "$(printf '%s\n' "$required_version" "$current_version" | sort -V | head -n1)" != "$required_version" ]; then
     log_error "Your current version does not meet the minimum requirements. Please upgrade to ${required_version}"
     log_error "Older databases cannot be upgraded in place: see xadmin-server docs/ops/upgrade-stock.md"
+    exit 1
+  fi
+
+  # 6.0.0 大版本（ADR-113）：ldap / ops_monitor / datamask 模型与表迁入官方源码插件包
+  # （ldap_ldapuserbinding / ops_monitor_monitor* / datamask_datamaskrule），不兼容旧表名 / 旧数据。
+  # 目标 >= 6.0.0 且当前 < 6.0.0 时不支持原地升级，统一引导备份 + 清库重建 + 回灌。
+  local target_version="${to_version:-${VERSION:-}}"
+  target_version="${target_version#[vV]}"
+  if [[ "${target_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] &&
+    [ "$(printf '%s\n' "6.0.0" "${target_version}" | sort -V | head -n1)" = "6.0.0" ] &&
+    [ "$(printf '%s\n' "${current_version}" "6.0.0" | sort -V | head -n1)" != "6.0.0" ]; then
+    log_error "6.0.0 is a breaking major release: ldap / ops_monitor / datamask models and tables moved into official source plugin packages, and old table names / data are not compatible (ADR-113)."
+    log_error "In-place upgrade is not supported. Back up, then clean rebuild + re-import (xadmin-server docs/ops/upgrade-stock.md §3/§5)."
     exit 1
   fi
 }
@@ -365,10 +378,10 @@ function confirm_upgrade() {
   if [[ -z "${to_version}" ]]; then
     return 1
   fi
-  # 无人值守（CI / 演练 / 灾备脚本）显式设置 INPLACE_ALIGN=1 时跳过主确认：
-  # 与文档「INPLACE_ALIGN=1 ./xadmin.sh upgrade vX.Y.Z 直接执行」口径一致，
+  # 无人值守（CI / 演练 / 灾备脚本）显式设置 UPGRADE_UNATTENDED=1 时跳过主确认：
+  # 与文档「UPGRADE_UNATTENDED=1 ./xadmin.sh upgrade vX.Y.Z 直接执行」口径一致，
   # 否则 stdin 关闭（/dev/null）会按默认 n 退出 3，无人值守永远走不到预检。
-  if [[ "${INPLACE_ALIGN:-0}" == "1" ]]; then
+  if [[ "${UPGRADE_UNATTENDED:-0}" == "1" ]]; then
     return 0
   fi
   read_from_input confirm "Are you sure you want to update the current version to ${to_version} ?" "y/n" "${confirm}"
@@ -377,7 +390,7 @@ function confirm_upgrade() {
 
 function main() {
   # 升级是停服+迁移的重操作：主确认默认 n（回车不升级），与 clean_images /
-  # preflight 的确认口径一致；无人值守自动化走 INPLACE_ALIGN=1 等显式开关（跳过主确认）
+  # preflight 的确认口径一致；无人值守自动化走 UPGRADE_UNATTENDED=1 等显式开关（跳过主确认）
   to_version="${VERSION}"
   if [[ -n "${target}" ]]; then
     to_version="${target}"

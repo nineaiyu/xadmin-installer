@@ -90,14 +90,13 @@ jobs:
           fi
           echo "optional switches use the safe form"
 
-      - name: In-place alignment wiring present
+      - name: Legacy migration commands removed from installer
         run: |
           set -euo pipefail
-          # 升级链路必须保留「探询 → 预演 → 确认 → 执行」：探询用 --probe，执行才带 --apply
-          grep -q 'function inplace_align_if_needed' scripts/utils.sh
-          grep -q 'legacy_align --probe' scripts/utils.sh
-          grep -q -- '--tag ${tag} --apply' scripts/utils.sh
-          grep -q 'inplace_align_if_needed$' scripts/utils.sh
-          # 无人值守开关：交互确认必须能用 INPLACE_ALIGN=1 跳过（docker exec -i 会吞掉管道输入）
-          grep -q 'INPLACE_ALIGN:-0' scripts/utils.sh
-          echo "in-place alignment wiring present"
+          # 6.0 起不兼容旧库：安装器不再绑定 legacy_align / upgrade_check / upgrade_ledger 及已删体检函数
+          if grep -rnE 'legacy_align|legacy_export|legacy_import|legacy_rewrite_app_refs|upgrade_check|upgrade_ledger|is_fresh_database|preflight_migration_check|inplace_align_if_needed|SKIP_UPGRADE_CHECK|SKIP_INPLACE_ALIGN|INPLACE_ALIGN' scripts .github/scripts xadmin.sh quick_start.sh; then
+            echo "legacy migration wiring found in installer scripts"
+            exit 1
+          fi
+          grep -q 'UPGRADE_UNATTENDED:-0' scripts/7_upgrade.sh
+          echo "legacy migration wiring absent"
